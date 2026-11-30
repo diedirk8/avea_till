@@ -157,6 +157,16 @@ class TestAveaComboPriceReporting(TestPoSCommon):
         for line in component_lines:
             self.assertAlmostEqual(line._avea_discount_given_ex_tax(), 0.0, places=2)
 
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        by_id = {row["product_id"]: row for row in rows}
+        self.assertLess(by_id[self.product_a.id]["sales_value"], 100.0)
+        self.assertLess(by_id[self.product_b.id]["sales_value"], 80.0)
+        self.assertAlmostEqual(
+            sum(row["sales_value"] for row in rows),
+            self.promotion.combo_price,
+            places=2,
+        )
+
     def test_combo_price_refund_reverses_discount(self):
         """Combo refund reverses net sales and discounts given."""
         order_sale, session = self._create_combo_paid_order(uuid="combo-report-sale")

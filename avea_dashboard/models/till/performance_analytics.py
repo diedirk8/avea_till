@@ -180,6 +180,49 @@ class PosOrderLinePerformanceAnalytics(models.AbstractModel):
             return pricelist_reason
         return _("Other")
 
+    def _avea_is_allocated_discount_line(self):
+        """Combo Price / loyalty reward lines whose amount is not a product sale."""
+        self.ensure_one()
+        return bool(self.avea_combo_program_id or self.is_reward_line)
+
+    def _avea_allocated_discount_incl_by_product(self):
+        """Split this combo/reward line's INC-tax amount onto the products it applied to.
+
+        ``price_subtotal_incl`` is typically negative. Callers add the shares onto
+        each product's sales so Top products shows what was actually paid.
+        """
+        self.ensure_one()
+        amount = float(self.price_subtotal_incl or 0.0)
+        if not amount:
+            return {}
+        program = self._avea_promotion_program_for_line(self)
+        targets = self._avea_promotion_target_product_lines(self, program)
+        if not targets:
+            targets = self._avea_reward_discount_product_line_candidates(self.order_id)
+        if not targets:
+            return {}
+        weights = [
+            abs(float(target.price_subtotal_incl or 0.0))
+            or abs(float(target.qty or 0.0))
+            for target in targets
+        ]
+        weight_total = sum(weights) or float(len(targets))
+        currency = self.order_id.currency_id or self.env.company.currency_id
+        allocated = {}
+        remaining = amount
+        last_id = False
+        for target, weight in zip(targets, weights):
+            product_id = target.product_id.id
+            last_id = product_id
+            share = currency.round(
+                amount * (weight / weight_total) if weight_total else 0.0
+            )
+            allocated[product_id] = allocated.get(product_id, 0.0) + share
+            remaining = currency.round(remaining - share)
+        if last_id and remaining:
+            allocated[last_id] = currency.round(allocated[last_id] + remaining)
+        return allocated
+
     @api.model
     def _avea_reward_discount_product_line_candidates(self, order):
         return order.lines.filtered(

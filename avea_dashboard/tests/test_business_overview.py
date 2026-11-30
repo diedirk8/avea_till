@@ -100,3 +100,46 @@ class TestAveaBusinessOverview(TestPoSCommon):
         busy = overview._busy_stats_from_orders(orders)
         self.assertEqual(busy["day_sales"], 500.0)
         self.assertLessEqual(busy["time_sales"], busy["day_sales"])
+
+    def test_top_products_sales_value_uses_line_discount(self):
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=100.0, uuid="overview-line-discount", when=when, session=session
+        )
+        line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        line.write(
+            {"discount": 20.0, "price_subtotal": 80.0, "price_subtotal_incl": 80.0}
+        )
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["sales_value"], 80.0, places=2)
+        self.assertAlmostEqual(rows[0]["quantity_sold"], line.qty, places=2)
+
+    def test_top_products_sales_value_uses_promotion_reward(self):
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=100.0, uuid="overview-reward-discount", when=when, session=session
+        )
+        product_line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        reward_code = "overview-reward-code"
+        product_line.write({"reward_identifier_code": reward_code})
+        self.env["pos.order.line"].create(
+            {
+                "order_id": order.id,
+                "product_id": self.product.id,
+                "name": "Promotion discount",
+                "full_product_name": "20% on Overview Product",
+                "is_reward_line": True,
+                "reward_identifier_code": reward_code,
+                "qty": 1.0,
+                "price_unit": -20.0,
+                "price_subtotal": -20.0,
+                "price_subtotal_incl": -20.0,
+            }
+        )
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["quantity_sold"], product_line.qty, places=2)
+        self.assertAlmostEqual(rows[0]["sales_value"], 80.0, places=2)

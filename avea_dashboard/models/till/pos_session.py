@@ -151,27 +151,51 @@ class PosSession(models.Model):
 
     @api.model
     def _avea_products_from_orders(self, orders, limit=None):
-        """Products sold on the given orders, ranked by net quantity sold."""
+        """Products sold, ranked by net quantity.
+
+        Sales value is what the customer actually paid: line total after line
+        discounts, Combo Price, and promotion/reward discounts. Catalog or
+        pre-discount line totals are not used.
+        """
         Line = self.env["pos.order.line"]
-        order_ids = orders.ids
-        if not order_ids:
+        if not orders:
             return []
 
-        groups = Line._read_group(
+        product_lines = Line.search(
             [
-                ("order_id", "in", order_ids),
+                ("order_id", "in", orders.ids),
+                ("product_id", "!=", False),
                 ("product_id.type", "not in", ("service", "combo")),
                 ("combo_line_ids", "=", False),
-            ],
-            groupby=["product_id"],
-            aggregates=["qty:sum", "price_subtotal_incl:sum"],
+            ]
         )
+        qty_by = {}
+        sales_by = {}
+        product_by = {}
+        for line in product_lines:
+            if line._avea_is_allocated_discount_line():
+                continue
+            product = line.product_id
+            product_by[product.id] = product
+            qty_by[product.id] = qty_by.get(product.id, 0.0) + float(line.qty or 0.0)
+            sales_by[product.id] = sales_by.get(product.id, 0.0) + float(
+                line.price_subtotal_incl or 0.0
+            )
+
+        discount_lines = orders.lines.filtered(
+            lambda line: line._avea_is_allocated_discount_line()
+        )
+        for discount_line in discount_lines:
+            for product_id, share in discount_line._avea_allocated_discount_incl_by_product().items():
+                if product_id not in product_by:
+                    continue
+                sales_by[product_id] = sales_by.get(product_id, 0.0) + share
 
         ranked = sorted(
             (
-                (product, quantity_sold, sales_value)
-                for product, quantity_sold, sales_value in groups
-                if product and quantity_sold > 0
+                (product_by[product_id], qty_by[product_id], sales_by[product_id])
+                for product_id in product_by
+                if qty_by[product_id] > 0
             ),
             key=lambda row: (-row[1], -row[2], row[0].id),
         )
