@@ -23,7 +23,7 @@
                 <field name="transaction_type" string="Type" widget="badge"/>
                 <field name="reference" string="Reference"/>
                 <field name="amount" string="Amount"/>
-                <field name="payment_method_id" string="Payment Method" optional="show"/>
+                <field name="payment_method_id" string="Payment Method" optional="hide"/>
                 <field name="journal_id" string="Account" optional="hide"/>
                 <field name="user_id" string="User" optional="hide"/>
                 <field name="res_model" column_invisible="True"/>

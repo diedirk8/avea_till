@@ -50,10 +50,9 @@
 
     > .o_content {
         .o_list_renderer {
-            max-height: calc(100vh - 17rem);
+            max-height: calc(100vh - 14rem);
             overflow: auto;
             -webkit-overflow-scrolling: touch;
-            scrollbar-gutter: stable;
 
             .o_list_table {
                 thead {
@@ -74,14 +73,14 @@
 
 @media (max-width: 991.98px) {
     .o_avea_workspace--business-transactions > .o_content .o_list_renderer {
-        max-height: calc(100vh - 18rem);
+        max-height: calc(100vh - 15rem);
     }
 }
 
 @media (max-width: 767.98px) {
     .o_avea_workspace--business-transactions {
         > .o_content .o_list_renderer {
-            max-height: calc(100vh - 22rem);
+            max-height: calc(100vh - 16rem);
         }
 
         .o_avea_custom_period_field,

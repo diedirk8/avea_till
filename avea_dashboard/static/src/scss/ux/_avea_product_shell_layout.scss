@@ -113,16 +113,29 @@ body.o_avea_product_shell {
     }
 
     // Keep readable insets for standard workspace pages (not flush catalogue lists).
-    .o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
+    .o_form_view.o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet,
+    .o_avea_workspace:not(.o_list_view):not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
         box-sizing: border-box;
         padding: 0 1.25rem 2.5rem !important;
+    }
+
+    // List heroes sit above the table. Extra sheet padding becomes a blank
+    // strip between the filters and the list (Transactions, Sales Ledger, …).
+    .o_list_view.o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
+        box-sizing: border-box;
+        padding: 0.75rem 1.25rem 0.5rem !important;
     }
 
     // Phone: 100vh sits behind browser chrome, so the last block is clipped
     // unless the sheet keeps extra room (home indicator + toolbar).
     @media (max-width: 991.98px) {
-        .o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
+        .o_form_view.o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet,
+        .o_avea_workspace:not(.o_list_view):not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
             padding: 0 1rem calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        .o_list_view.o_avea_workspace:not(.o_avea_catalogue_flush) .o_avea_workspace_sheet {
+            padding: 0.55rem 1rem 0.25rem !important;
         }
     }
 
