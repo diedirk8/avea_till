@@ -79,6 +79,7 @@
         <field name="domain">[]</field>
         <field name="context">{
             'avea_business_transactions': True,
+            'search_default_avea_tx_today': 1,
             'limit': 100,
             'create': False,
             'delete': False,

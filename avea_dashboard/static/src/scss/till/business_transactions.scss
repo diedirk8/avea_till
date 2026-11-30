@@ -10,6 +10,44 @@
         min-width: 0;
     }
 
+    .o_avea_custom_period {
+        align-items: flex-end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem 0.75rem;
+        margin-top: 0.85rem;
+        min-width: 0;
+        width: 100%;
+    }
+
+    .o_avea_custom_period_field {
+        display: flex;
+        flex: 1 1 10rem;
+        flex-direction: column;
+        gap: 0.3rem;
+        min-width: 0;
+    }
+
+    .o_avea_custom_period_label {
+        color: var(--o-gray-600, #6c757d);
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        text-transform: uppercase;
+    }
+
+    .o_avea_custom_period_input {
+        min-height: 2.75rem;
+    }
+
+    .o_avea_custom_period_apply {
+        flex: 0 0 auto;
+        font-weight: 700;
+        min-height: 2.75rem;
+        min-width: 5.5rem;
+    }
+
     > .o_content {
         .o_list_renderer {
             max-height: calc(100vh - 17rem);
@@ -41,7 +79,14 @@
 }
 
 @media (max-width: 767.98px) {
-    .o_avea_workspace--business-transactions > .o_content .o_list_renderer {
-        max-height: calc(100vh - 19rem);
+    .o_avea_workspace--business-transactions {
+        > .o_content .o_list_renderer {
+            max-height: calc(100vh - 22rem);
+        }
+
+        .o_avea_custom_period_field,
+        .o_avea_custom_period_apply {
+            flex: 1 1 calc(50% - 0.35rem);
+        }
     }
 }

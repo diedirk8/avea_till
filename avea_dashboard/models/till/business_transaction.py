@@ -1,5 +1,8 @@
 from odoo import _, api, fields, models, tools
 from odoo.tools.misc import format_date, format_time
+from odoo.tools.safe_eval import safe_eval
+
+from .reporting_period import PERIOD_TODAY, resolve_reporting_period
 
 
 class AveaBusinessTransaction(models.Model):
@@ -377,11 +380,30 @@ class AveaBusinessTransaction(models.Model):
         return [("company_id", "in", self.env.companies.ids)]
 
     @api.model
+    def _avea_period_domain(self, period=PERIOD_TODAY, date_from=None, date_to=None):
+        """Date domain for Today / Last 7 / Last 30 / custom range."""
+        today = fields.Date.context_today(self)
+        reporting = resolve_reporting_period(
+            period, today, custom_from=date_from, custom_to=date_to
+        )
+        start, end = reporting.current
+        return [
+            ("transaction_date", ">=", start),
+            ("transaction_date", "<=", end),
+        ]
+
+    @api.model
     def action_avea_open_business_transactions(self):
         action = self.env.ref(
             "avea_till.action_avea_business_transactions_window"
         ).read()[0]
         action["domain"] = self._avea_base_domain()
+        context = action.get("context") or {}
+        if isinstance(context, str):
+            context = safe_eval(context) or {}
+        context = dict(context)
+        context["search_default_avea_tx_today"] = 1
+        action["context"] = context
         return action
 
     def action_open_source_record(self):
