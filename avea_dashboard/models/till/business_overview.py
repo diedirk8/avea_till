@@ -415,6 +415,13 @@ class AveaBusinessOverview(models.TransientModel):
             self._populate_platform_lines()
         return res
 
+    def web_read(self, *args, **kwargs):
+        # Top products are stored on the transient record at create. Rebuild on
+        # every form load so a hard-refresh shows paid amounts after promotions.
+        self._populate_product_lines()
+        self._populate_platform_lines()
+        return super().web_read(*args, **kwargs)
+
     @api.depends("product_line_ids")
     def _compute_show_products(self):
         for overview in self:

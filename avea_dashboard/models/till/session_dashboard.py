@@ -170,6 +170,10 @@ class AveaTillSessionDashboard(models.TransientModel):
             self._populate_product_lines()
         return res
 
+    def web_read(self, *args, **kwargs):
+        self._populate_product_lines()
+        return super().web_read(*args, **kwargs)
+
     @api.onchange("session_id")
     def _onchange_session_id_products(self):
         self.product_line_ids = self._prepare_product_line_commands()
