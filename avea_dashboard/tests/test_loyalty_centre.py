@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
 
+from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
@@ -11,14 +12,22 @@ class TestAveaLoyaltyCentre(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.env["loyalty.program"].search(
-            [("program_type", "=", "loyalty")]
-        ).write({"active": False})
+        cls.company = cls.env["res.company"].create({"name": "Loyalty Test Co"})
+        cls.env.user.write(
+            {
+                "company_id": cls.company.id,
+                "company_ids": [(4, cls.company.id)],
+            }
+        )
+        cls.env = cls.env(
+            context=dict(cls.env.context, allowed_company_ids=[cls.company.id])
+        )
         cls.partner = cls.env["res.partner"].create(
             {
                 "name": "Club Member Pat",
                 "customer_rank": 1,
                 "email": "pat.loyalty@example.com",
+                "company_id": cls.company.id,
             }
         )
 

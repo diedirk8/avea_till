@@ -279,17 +279,15 @@ class AveaLoyaltyCentre(models.TransientModel):
             grouped = (
                 self.env["loyalty.history"]
                 .sudo()
-                .read_group(
+                ._read_group(
                     [("card_id", "in", cards.ids)],
-                    ["create_date:max"],
-                    ["card_id"],
+                    groupby=["card_id"],
+                    aggregates=["create_date:max"],
                 )
             )
-            for row in grouped:
-                card = row.get("card_id")
-                latest = row.get("create_date")
+            for card, latest in grouped:
                 if card and latest:
-                    last_activity[card[0]] = fields.Datetime.to_datetime(latest).date()
+                    last_activity[card.id] = fields.Datetime.to_datetime(latest).date()
         Member = self.env["avea.loyalty.centre.member"]
         for card in cards:
             activity = last_activity.get(card.id)
