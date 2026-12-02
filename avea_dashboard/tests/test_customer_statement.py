@@ -126,7 +126,7 @@ class TestAveaCustomerStatement(TestPoSCommon):
         self.assertAlmostEqual(credit_line.credit, 50.0, places=2)
         self.assertAlmostEqual(statement.closing_balance, 1450.0, places=2)
         self.assertAlmostEqual(statement.movement, 450.0, places=2)
-        self.assertEqual(invoice_line.reference, "INV-C-SEP")
+        self.assertEqual(invoice_line.reference, invoice.name)
         self._pay_invoice(invoice, 300.0, date(2026, 9, 14))
         paid = self._statement(period_start, period_end)
         payment_line = paid.line_ids.filtered(
@@ -143,27 +143,27 @@ class TestAveaCustomerStatement(TestPoSCommon):
         first_this = today.replace(day=1)
         last_prev = first_this - timedelta(days=1)
         first_prev = last_prev.replace(day=1)
-        self._create_customer_move("out_invoice", 210.0, "LAST-C", first_prev)
-        self._create_customer_move("out_invoice", 99.0, "THIS-C", first_this)
+        last_move = self._create_customer_move("out_invoice", 210.0, "LAST-C", first_prev)
+        this_move = self._create_customer_move("out_invoice", 99.0, "THIS-C", first_this)
         action = self.env["avea.customer.statement"].action_open(
             partner=self.partner, period="last_month"
         )
         statement = self.env["avea.customer.statement"].browse(action["res_id"])
         self.assertEqual(statement.date_from, first_prev)
         self.assertEqual(statement.date_to, last_prev)
-        refs = statement.line_ids.mapped("reference")
-        self.assertIn("LAST-C", refs)
-        self.assertNotIn("THIS-C", refs)
+        move_ids = statement.line_ids.mapped("move_id").ids
+        self.assertIn(last_move.id, move_ids)
+        self.assertNotIn(this_move.id, move_ids)
         self.assertAlmostEqual(statement.invoice_total, 210.0, places=2)
 
     def test_print_download_and_email_statement(self):
-        self._create_customer_move("out_invoice", 80.0, "PDF-C", date(2026, 9, 2))
+        invoice = self._create_customer_move("out_invoice", 80.0, "PDF-C", date(2026, 9, 2))
         statement = self._statement(date(2026, 9, 1), date(2026, 9, 30))
         html, _report_type = self.env["ir.actions.report"]._render_qweb_html(
             "avea_till.report_avea_customer_statement", statement.ids
         )
         self.assertIn(b"Customer statement", html)
-        self.assertIn(b"PDF-C", html)
+        self.assertIn(invoice.name.encode(), html)
         self.assertIn(self.partner.name.encode(), html)
         print_action = statement.action_print_statement()
         self.assertEqual(print_action["type"], "ir.actions.report")

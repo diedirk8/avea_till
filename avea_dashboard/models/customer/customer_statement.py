@@ -219,8 +219,8 @@ class AveaCustomerStatement(models.TransientModel):
     def _avea_line_type_and_description(self, move, receivable_line):
         if move.move_type == "out_invoice":
             description = (
-                move.payment_reference
-                or move.ref
+                move.ref
+                or move.payment_reference
                 or move.invoice_origin
                 or move.name
             )
@@ -234,7 +234,7 @@ class AveaCustomerStatement(models.TransientModel):
 
     def _avea_line_reference(self, move, receivable_line):
         if move.move_type in ("out_invoice", "out_refund"):
-            return move.payment_reference or move.ref or move.name
+            return move.name or move.ref or move.payment_reference
         statement_line = receivable_line.statement_line_id
         if statement_line and statement_line.payment_ref:
             return statement_line.payment_ref
