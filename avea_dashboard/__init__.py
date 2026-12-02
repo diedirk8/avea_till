@@ -13,6 +13,24 @@ def post_init_hook(env):
     _avea_correct_payment_assign_default_groups(env)
     env["res.users"]._avea_assign_default_roles()
     env["avea.sales.platform"].search([])._avea_apply_pos_integration()
+    leftover_partners = (
+        env["account.move.line"]
+        .sudo()
+        .search(
+            [
+                ("parent_state", "=", "posted"),
+                ("reconciled", "=", False),
+                ("debit", ">", 0),
+                ("account_id.account_type", "=", "liability_payable"),
+                ("move_id.move_type", "not in", ("in_invoice", "in_receipt")),
+                ("display_type", "not in", ("line_section", "line_note")),
+                ("partner_id.supplier_rank", ">", 0),
+            ]
+        )
+        .mapped("partner_id")
+    )
+    if leftover_partners:
+        leftover_partners._compute_avea_supplier_stats()
 
 
 def _avea_credit_assign_default_groups(env):

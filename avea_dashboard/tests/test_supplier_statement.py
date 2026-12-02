@@ -158,6 +158,35 @@ class TestAveaSupplierStatement(TestPoSCommon):
         self.assertAlmostEqual(paid.payment_total, 350.0, places=2)
         self.assertTrue(paid.open_line_ids)
 
+    def test_leftover_payment_shows_as_credit_on_account(self):
+        invoice_day = date(2026, 10, 14)
+        pay_day = date(2026, 10, 13)
+        bill = self._create_vendor_move("in_invoice", 14712.42, "11410", invoice_day)
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        surplus = 240.78
+        self.env["avea.stock.mixin"]._avea_pay_vendor_bills(
+            [(bill, bill.amount_residual)],
+            journal,
+            self.partner,
+            self.env.company,
+            pay_day,
+            "11410",
+            payment_amount=bill.amount_residual + surplus,
+        )
+        self.partner.invalidate_recordset()
+        self.assertAlmostEqual(
+            self.partner.avea_supplier_credit_available, surplus, places=2
+        )
+        statement = self._statement(date(2026, 10, 1), date(2026, 10, 31))
+        leftover = statement.open_line_ids.filtered(
+            lambda line: line.description == "Credit on account"
+        )
+        self.assertEqual(len(leftover), 1)
+        self.assertAlmostEqual(leftover.amount_residual, -surplus, places=2)
+        self.assertAlmostEqual(statement.closing_balance, -surplus, places=2)
+
     def test_last_month_window_excludes_this_month(self):
         today = fields.Date.context_today(self.env.user)
         first_this = today.replace(day=1)

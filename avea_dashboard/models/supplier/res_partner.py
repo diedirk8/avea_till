@@ -89,11 +89,24 @@ class ResPartnerSupplierCentre(models.Model):
                 partner_id = partner.id if isinstance(partner, models.Model) else partner
                 spend[partner_id] = total or 0.0
                 payable[partner_id] = residual or 0.0
-            credit_groups = Move._read_group(
+            credit_groups = self.env["account.move.line"].sudo()._read_group(
                 domain=[
                     ("partner_id", "in", partner_ids),
-                    ("move_type", "=", "in_refund"),
-                    ("state", "=", "posted"),
+                    ("company_id", "=", self.env.company.id),
+                    ("parent_state", "=", "posted"),
+                    ("reconciled", "=", False),
+                    ("debit", ">", 0),
+                    ("account_id.account_type", "=", "liability_payable"),
+                    (
+                        "move_id.move_type",
+                        "not in",
+                        ("in_invoice", "in_receipt"),
+                    ),
+                    (
+                        "display_type",
+                        "not in",
+                        ("line_section", "line_note"),
+                    ),
                 ],
                 groupby=["partner_id"],
                 aggregates=["amount_residual:sum"],

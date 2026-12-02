@@ -294,6 +294,10 @@ class AveaStockMixin(models.AbstractModel):
             self._avea_apply_statement_line_to_bill(
                 statement_line, bill, payable, currency, pay_amount
             )
+        partner.with_company(company).invalidate_recordset(
+            ["avea_supplier_credit_available", "avea_supplier_payable"]
+        )
+        partner.with_company(company)._compute_avea_supplier_stats()
         return statement_line
 
     def _avea_apply_statement_line_to_bill(
@@ -419,66 +423,83 @@ class AveaStockMixin(models.AbstractModel):
         return self.env["account.journal"]
 
     @api.model
-    def _avea_supplier_credit_available(self, partner, company):
-        """Posted vendor credit notes with an open balance for this supplier."""
+    def _avea_supplier_credit_aml_domain(self, partner, company, payable=None):
+        """Open payable debit leftover: credit notes and overpayments on account."""
+        domain = [
+            ("partner_id", "=", partner.id),
+            ("company_id", "=", company.id),
+            ("parent_state", "=", "posted"),
+            ("reconciled", "=", False),
+            ("debit", ">", 0),
+            ("move_id.move_type", "not in", ("in_invoice", "in_receipt")),
+            ("display_type", "not in", ("line_section", "line_note")),
+        ]
+        if payable:
+            domain.append(("account_id", "=", payable.id))
+        else:
+            domain.append(("account_id.account_type", "=", "liability_payable"))
+        return domain
+
+    @api.model
+    def _avea_supplier_credit_amls(self, partner, company, payable=None):
+        """Unreconciled payable debit lines that are supplier credit."""
         if not partner:
-            return 0.0
-        credits = (
-            self.env["account.move"]
+            return self.env["account.move.line"]
+        try:
+            payable = payable or self._avea_supplier_payable_account(partner, company)
+        except UserError:
+            payable = False
+        return (
+            self.env["account.move.line"]
             .sudo()
             .with_company(company)
             .search(
-                [
-                    ("partner_id", "=", partner.id),
-                    ("company_id", "=", company.id),
-                    ("move_type", "=", "in_refund"),
-                    ("state", "=", "posted"),
-                ]
+                self._avea_supplier_credit_aml_domain(partner, company, payable),
+                order="date asc, id asc",
             )
         )
+
+    @api.model
+    def _avea_supplier_credit_available(self, partner, company):
+        """Open supplier credit: return notes plus leftover paid on account."""
+        if not partner:
+            return 0.0
+        currency = company.currency_id
         total = 0.0
-        for credit in credits:
-            residual = abs(credit.amount_residual)
-            if not credit.currency_id.is_zero(residual):
+        for line in self._avea_supplier_credit_amls(partner, company):
+            residual = abs(line.amount_residual)
+            if not currency.is_zero(residual):
                 total += residual
-        return company.currency_id.round(total)
+        return currency.round(total)
 
     @api.model
     def _avea_apply_supplier_credits_to_bill(self, bill, partner, company):
-        """Reconcile open vendor credit notes against a vendor bill (oldest credits first)."""
+        """Apply open credit notes and paid-on-account leftover (oldest first)."""
         if not bill or bill.currency_id.is_zero(bill.amount_residual):
             return 0.0
         payable = self._avea_supplier_payable_account(partner, company)
         amount_before = bill.amount_residual
-        credits = (
-            self.env["account.move"]
-            .sudo()
-            .with_company(company)
-            .search(
-                [
-                    ("partner_id", "=", partner.id),
-                    ("company_id", "=", company.id),
-                    ("move_type", "=", "in_refund"),
-                    ("state", "=", "posted"),
-                ],
-                order="invoice_date asc, id asc",
-            )
-        )
-        for credit in credits:
+        credit_lines = self._avea_supplier_credit_amls(partner, company, payable)
+        for credit_line in credit_lines:
             if bill.currency_id.is_zero(bill.amount_residual):
                 break
-            if credit.currency_id.is_zero(abs(credit.amount_residual)):
+            if credit_line.reconciled or bill.currency_id.is_zero(
+                abs(credit_line.amount_residual)
+            ):
                 continue
             bill_lines = bill.line_ids.filtered(
                 lambda line: line.account_id == payable and not line.reconciled
             )
-            credit_lines = credit.line_ids.filtered(
-                lambda line: line.account_id == payable and not line.reconciled
-            )
-            if not bill_lines or not credit_lines:
-                continue
-            (bill_lines + credit_lines).sudo().reconcile()
-        return company.currency_id.round(amount_before - bill.amount_residual)
+            if not bill_lines:
+                break
+            (bill_lines | credit_line).sudo().reconcile()
+            bill.invalidate_recordset(["amount_residual"])
+        applied = company.currency_id.round(amount_before - bill.amount_residual)
+        partner.with_company(company).invalidate_recordset(
+            ["avea_supplier_credit_available", "avea_supplier_payable"]
+        )
+        partner.with_company(company)._compute_avea_supplier_stats()
+        return applied
 
     @api.model
     def _avea_partner_store_credit_balance(self, partner):

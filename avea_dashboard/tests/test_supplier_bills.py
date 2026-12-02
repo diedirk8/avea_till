@@ -808,6 +808,7 @@ class TestAveaSupplierBills(TestPoSCommon):
                 "pay_date": today,
                 "journal_id": journal.id,
                 "payment_amount": open_amount + surplus,
+                "leftover_action": "supplier_credit",
             }
         )
         for line in wizard.line_ids:
@@ -826,6 +827,61 @@ class TestAveaSupplierBills(TestPoSCommon):
         )
         self.assertAlmostEqual(
             abs(sum(leftover.mapped("amount_residual"))), surplus, places=2
+        )
+        self.partner.invalidate_recordset()
+        self.assertAlmostEqual(
+            self.partner.avea_supplier_credit_available, surplus, places=2
+        )
+        self.assertAlmostEqual(
+            self.env["avea.stock.mixin"]._avea_supplier_credit_available(
+                self.partner, self.env.company
+            ),
+            surplus,
+            places=2,
+        )
+
+    def test_pay_bills_leftover_credit_applies_to_next_bill(self):
+        today = fields.Date.context_today(self.env.user)
+        first = self._create_vendor_move(
+            "in_invoice", 6691.60, "INV-FIRST", today, due=today
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        surplus = 1308.40
+        wizard = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "payment_amount": first.amount_residual + surplus,
+                "leftover_action": "supplier_credit",
+            }
+        )
+        for line in wizard.line_ids:
+            if line.bill_id == first:
+                line.pay = True
+                line.amount = first.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        wizard.action_pay()
+        next_bill = self._create_vendor_move(
+            "in_invoice", 2000.0, "INV-NEXT", today, due=today
+        )
+        applied = self.env["avea.stock.mixin"]._avea_apply_supplier_credits_to_bill(
+            next_bill, self.partner, self.env.company
+        )
+        next_bill.invalidate_recordset()
+        self.partner.invalidate_recordset()
+        self.assertAlmostEqual(applied, surplus, places=2)
+        self.assertAlmostEqual(
+            next_bill.amount_residual, next_bill.amount_total - surplus, places=2
+        )
+        self.assertTrue(
+            self.env.company.currency_id.is_zero(
+                self.partner.avea_supplier_credit_available
+            )
         )
 
     def test_opening_arrears_creates_open_bill(self):

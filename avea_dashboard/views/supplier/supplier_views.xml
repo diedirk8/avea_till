@@ -216,8 +216,11 @@
                                 These unpaid bills add up to <strong>We owe</strong>.
                                 Open a bill to see the lines, then record a payment from cash or bank.
                             </p>
-                            <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_vendor_move_ids">
+                            <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_vendor_move_ids or avea_supplier_credit_available">
                                 Nothing outstanding. Receive stock or add an expense to create a bill.
+                            </p>
+                            <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_vendor_move_ids or not avea_supplier_credit_available">
+                                Nothing outstanding. Their credit is leftover from overpayments and returns. Tick Use supplier credit on the next receipt or bill payment to apply it.
                             </p>
                             <field
                                 name="avea_open_vendor_move_ids"

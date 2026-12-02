@@ -97,9 +97,17 @@ class AveaSupplierStatementOpenLine(models.TransientModel):
         self.ensure_one()
         if not self.move_id:
             return False
-        return self.move_id.with_context(
-            avea_supplier_workspace=True
-        ).get_formview_action()
+        ctx = dict(self.env.context, avea_supplier_workspace=True)
+        move = self.move_id
+        if move.move_type in ("in_invoice", "in_refund"):
+            return move.with_context(ctx).get_formview_action()
+        statement_line = self.env["account.bank.statement.line"].search(
+            [("move_id", "=", move.id)],
+            limit=1,
+        )
+        if statement_line:
+            return statement_line.with_context(ctx).get_formview_action()
+        return move.with_context(ctx).get_formview_action()
 
 
 class AveaSupplierStatement(models.TransientModel):
@@ -324,6 +332,28 @@ class AveaSupplierStatement(models.TransientModel):
                         "amount_residual": bill.amount_residual
                         if bill.move_type == "in_invoice"
                         else -abs(bill.amount_residual),
+                    }
+                )
+            leftover_lines = self.env["avea.stock.mixin"]._avea_supplier_credit_amls(
+                partner, self.env.company
+            )
+            for leftover in leftover_lines:
+                move = leftover.move_id
+                if move.move_type in ("in_invoice", "in_refund"):
+                    continue
+                statement_line = leftover.statement_line_id
+                open_vals.append(
+                    {
+                        "move_id": move.id,
+                        "date": leftover.date,
+                        "reference": (
+                            (statement_line.payment_ref if statement_line else "")
+                            or move.ref
+                            or move.name
+                        ),
+                        "description": _("Credit on account"),
+                        "amount_total": abs(leftover.debit or 0.0),
+                        "amount_residual": -abs(leftover.amount_residual),
                     }
                 )
         statement = self.create(
