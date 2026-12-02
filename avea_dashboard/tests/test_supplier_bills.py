@@ -397,6 +397,36 @@ class TestAveaSupplierBills(TestPoSCommon):
             self.env["account.bank.statement.line"].search([("id", "=", line.id)])
         )
 
+    def test_void_credit_note_reopens_applied_bill(self):
+        today = fields.Date.context_today(self.env.user)
+        bill = self._create_vendor_move(
+            "in_invoice", 200.0, "VOID-BILL", today, due=today + timedelta(days=7)
+        )
+        credit = self._create_vendor_move(
+            "in_refund", 51.75, "VOID-CN", today, due=today
+        )
+        credit_total = credit.amount_total
+        applied = self.env["avea.stock.mixin"]._avea_apply_supplier_credits_to_bill(
+            bill, self.partner, self.env.company
+        )
+        self.assertAlmostEqual(applied, credit_total, places=2)
+        bill.invalidate_recordset()
+        credit.invalidate_recordset()
+        self.assertAlmostEqual(
+            bill.amount_residual, bill.amount_total - credit_total, places=2
+        )
+        self.assertTrue(credit.currency_id.is_zero(credit.amount_residual))
+        self.assertTrue(credit.with_user(self.owner).avea_can_void_credit)
+        self.assertFalse(credit.with_user(self.manager).avea_can_void_credit)
+        self.assertFalse(bill.avea_can_void_credit)
+        with self.assertRaises(AccessError):
+            credit.with_user(self.manager).action_avea_void_supplier_credit()
+        credit.with_user(self.owner).action_avea_void_supplier_credit()
+        credit.invalidate_recordset()
+        bill.invalidate_recordset()
+        self.assertEqual(credit.state, "cancel")
+        self.assertAlmostEqual(bill.amount_residual, bill.amount_total, places=2)
+
     def test_delete_payment_drops_in_progress_bank_recon_links(self):
         today = fields.Date.context_today(self.env.user)
         bill = self._create_vendor_move(

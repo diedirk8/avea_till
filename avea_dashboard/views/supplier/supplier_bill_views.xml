@@ -70,6 +70,15 @@
                     invisible="not avea_can_pay_bill"
                 />
                 <button
+                    name="action_avea_void_supplier_credit"
+                    type="object"
+                    string="Void"
+                    class="btn-link"
+                    confirm="This removes the credit from the books. Any bill it was applied to will show that amount unpaid again. Continue?"
+                    invisible="not avea_can_void_credit"
+                    groups="avea_till.group_avea_owner,base.group_system"
+                />
+                <button
                     name="action_avea_open_linked_receive"
                     type="object"
                     string="Receipt"
@@ -78,6 +87,7 @@
                 />
                 <field name="avea_linked_receive_id" column_invisible="True"/>
                 <field name="avea_can_pay_bill" column_invisible="True"/>
+                <field name="avea_can_void_credit" column_invisible="True"/>
             </list>
         </field>
     </record>

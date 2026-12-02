@@ -2,7 +2,7 @@
 from collections.abc import Collection
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.fields import Domain
 from odoo.tools.safe_eval import safe_eval
 
@@ -43,6 +43,9 @@ class AccountMoveSupplierBill(models.Model):
     )
     avea_can_pay_bill = fields.Boolean(
         compute="_compute_avea_supplier_bill_info",
+    )
+    avea_can_void_credit = fields.Boolean(
+        compute="_compute_avea_can_void_credit",
     )
     avea_bill_status = fields.Selection(
         selection=[
@@ -252,6 +255,53 @@ class AccountMoveSupplierBill(models.Model):
         if operator in ("!=", "not in"):
             return ~result
         return result
+
+    def _compute_avea_can_void_credit(self):
+        can_void = self.env.user._avea_can_delete_supplier_payment()
+        for move in self:
+            move.avea_can_void_credit = bool(
+                can_void
+                and move._name == "account.move"
+                and move.move_type == "in_refund"
+                and move.state == "posted"
+            )
+
+    def action_avea_void_supplier_credit(self):
+        """Cancel a posted supplier credit note.
+
+        Unapplies it first so any bill it reduced goes back to unpaid for
+        that amount. Use this when the supplier never credited you.
+        """
+        self.ensure_one()
+        if not self.env.user._avea_can_delete_supplier_payment():
+            raise AccessError(_("Only an administrator can void a credit note."))
+        if self.move_type != "in_refund":
+            raise UserError(_("Only a supplier credit note can be voided this way."))
+        if self.state != "posted":
+            raise UserError(_("This credit note is not posted."))
+        credit = self.sudo()
+        label = credit.avea_supplier_bill_label or credit.name
+        partner = credit.partner_id
+        credit.line_ids.remove_move_reconcile()
+        if credit.state == "posted":
+            credit.button_draft()
+        if credit.state != "cancel":
+            credit.button_cancel()
+        if partner:
+            partner.invalidate_recordset()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Credit note voided"),
+                "message": _(
+                    "Removed %s. What we owe this supplier is updated.",
+                    label,
+                ),
+                "type": "success",
+                "next": self.action_avea_open_bills(),
+            },
+        }
 
     def action_avea_pay_bills(self):
         action = self.env["ir.actions.act_window"]._for_xml_id(

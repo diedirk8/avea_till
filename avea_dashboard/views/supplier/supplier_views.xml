@@ -444,6 +444,7 @@
                     <field name="state" invisible="1"/>
                     <field name="avea_linked_receive_id" invisible="1"/>
                     <field name="avea_can_pay_bill" invisible="1"/>
+                    <field name="avea_can_void_credit" invisible="1"/>
 
                     <div class="o_avea_workspace_hero">
                         <div class="o_avea_workspace_hero_intro">
@@ -459,6 +460,7 @@
                             </p>
                             <p class="o_avea_workspace_section_subtitle" invisible="move_type != 'in_refund'">
                                 This credit note reduces what you owe this supplier.
+                                Void it if the supplier never credited you — for example a short-delivery note that is not on their statement.
                             </p>
                         </div>
                         <div class="o_avea_customer_hero_actions">
@@ -468,6 +470,15 @@
                                 type="object"
                                 class="btn btn-primary"
                                 invisible="not avea_can_pay_bill"
+                            />
+                            <button
+                                string="Void credit note"
+                                name="action_avea_void_supplier_credit"
+                                type="object"
+                                class="btn btn-primary"
+                                confirm="This removes the credit from the books. Any bill it was applied to will show that amount unpaid again. Continue?"
+                                invisible="not avea_can_void_credit"
+                                groups="avea_till.group_avea_owner,base.group_system"
                             />
                             <button
                                 string="Open stock receipt"
