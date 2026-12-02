@@ -179,8 +179,8 @@ class AveaCustomerStatement(models.TransientModel):
         elif period != PERIOD_CUSTOM:
             period = normalize_period_key(period) or PERIOD_MTD
         if period == PERIOD_CUSTOM:
-            start = date_from or today.replace(day=1)
-            end = date_to or today
+            start = fields.Date.to_date(date_from) or today.replace(day=1)
+            end = fields.Date.to_date(date_to) or today
             if start > end:
                 start, end = end, start
             return period, start, end
@@ -272,6 +272,8 @@ class AveaCustomerStatement(models.TransientModel):
             ("company_id", "=", self.env.company.id),
             ("state", "in", paid_states),
         ]
+        date_from = fields.Date.to_date(date_from) if date_from else False
+        date_to = fields.Date.to_date(date_to) if date_to else False
         if date_from:
             domain.append(
                 (
@@ -296,6 +298,9 @@ class AveaCustomerStatement(models.TransientModel):
 
     def _avea_pos_balance_before(self, partner, before_date):
         currency = self.env.company.currency_id
+        before_date = fields.Date.to_date(before_date)
+        if not before_date:
+            return 0.0
         total = 0.0
         for order in self._avea_pos_orders(partner, date_to=before_date - timedelta(days=1)):
             if order.account_move:

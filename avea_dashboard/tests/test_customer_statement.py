@@ -265,3 +265,18 @@ class TestAveaCustomerStatement(TestPoSCommon):
         self.assertTrue(
             statement.line_ids.filtered(lambda line: line.move_id == invoice)
         )
+
+    def test_custom_period_accepts_iso_strings(self):
+        action = (
+            self.env["avea.customer.statement"]
+            .with_user(self.manager)
+            .action_open(
+                partner=self.partner,
+                period="custom",
+                date_from="2026-08-01",
+                date_to="2026-12-02",
+            )
+        )
+        statement = self.env["avea.customer.statement"].browse(action["res_id"])
+        self.assertEqual(str(statement.date_from), "2026-08-01")
+        self.assertEqual(str(statement.date_to), "2026-12-02")
