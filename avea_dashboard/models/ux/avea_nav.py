@@ -159,6 +159,10 @@ class AveaNavMixin(models.AbstractModel):
                         "menu_xmlid": "avea_till.menu_avea_customer_statement",
                     },
                     {
+                        "label": "Loyalty",
+                        "menu_xmlid": "avea_till.menu_avea_loyalty_centre",
+                    },
+                    {
                         "id": "store_credit",
                         "label": "Store Credit",
                         "items": [

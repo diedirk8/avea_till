@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_avea_loyalty_centre,access.avea.loyalty.centre,model_avea_loyalty_centre,,1,1,1,1
+access_avea_loyalty_centre_member,access.avea.loyalty.centre.member,model_avea_loyalty_centre_member,,1,1,1,1
+access_avea_loyalty_adjust,access.avea.loyalty.adjust,model_avea_loyalty_adjust,,1,1,1,1

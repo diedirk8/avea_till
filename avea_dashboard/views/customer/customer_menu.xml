@@ -33,4 +33,13 @@
         sequence="2"
     />
 
+    <menuitem
+        id="menu_avea_loyalty_centre"
+        name="Loyalty"
+        parent="menu_avea_customers_hub"
+        action="action_avea_loyalty_centre"
+        groups="avea_till.group_avea_manager"
+        sequence="3"
+    />
+
 </odoo>

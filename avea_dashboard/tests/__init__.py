@@ -36,6 +36,7 @@ from . import test_pos_exchange
 from . import test_pos_quote
 from . import test_pricelist_manager
 from . import test_loyalty_points_display
+from . import test_loyalty_centre
 from . import test_cash_up
 from . import test_avea_nav
 from . import test_avea_user_access

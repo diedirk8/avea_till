@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="view_avea_loyalty_centre_member_list" model="ir.ui.view">
+        <field name="name">avea.loyalty.centre.member.list</field>
+        <field name="model">avea.loyalty.centre.member</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="partner_id" string="Customer"/>
+                <field name="points_display" string="Balance"/>
+                <field name="last_activity_display" string="Last activity"/>
+                <button name="action_open_customer" type="object" string="Open" class="btn-link"/>
+                <button name="action_adjust_points" type="object" string="Adjust" class="btn-link"/>
+                <field name="points" column_invisible="True"/>
+                <field name="card_id" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_avea_loyalty_centre_form" model="ir.ui.view">
+        <field name="name">avea.loyalty.centre.form</field>
+        <field name="model">avea.loyalty.centre</field>
+        <field name="arch" type="xml">
+            <form string="Loyalty" create="false" duplicate="false" delete="false" class="o_avea_workspace o_avea_workspace--customer o_avea_workspace--loyalty-centre">
+                <sheet class="o_avea_workspace_sheet">
+                    <field name="program_id" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="expiry_preview_members" invisible="1"/>
+                    <field name="expiry_preview_points_display" invisible="1"/>
+
+                    <div class="o_avea_workspace_hero">
+                        <div class="o_avea_workspace_hero_intro">
+                            <span class="o_avea_workspace_eyebrow">Customers</span>
+                            <h1 class="o_avea_workspace_title">Loyalty</h1>
+                            <p class="o_avea_workspace_section_subtitle">
+                                The till club: how customers earn points, what a point is worth, and when unused points drop off.
+                            </p>
+                        </div>
+                        <div class="o_avea_customer_hero_actions">
+                            <button name="action_adjust_points" type="object" string="Adjust points" class="btn btn-secondary"/>
+                            <button name="action_save_settings" type="object" string="Save club" class="btn btn-primary"/>
+                        </div>
+                    </div>
+
+                    <div class="o_avea_workspace_kpi_grid o_avea_workspace_kpi_grid--secondary">
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--info o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">Members</span>
+                            <field name="member_count" nolabel="1" readonly="1" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--info o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">With a balance</span>
+                            <field name="members_with_balance" nolabel="1" readonly="1" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--info o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">Points out</span>
+                            <field name="points_in_circulation_display" nolabel="1" readonly="1" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--positive o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">Earned this month</span>
+                            <field name="points_earned_mtd" nolabel="1" readonly="1" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--negative o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">Redeemed this month</span>
+                            <field name="points_redeemed_mtd" nolabel="1" readonly="1" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                        <div class="o_avea_workspace_kpi_card o_avea_workspace_kpi_card--info o_avea_workspace_kpi_card--compact">
+                            <span class="o_avea_workspace_kpi_label">Liability</span>
+                            <field name="liability_amount" nolabel="1" readonly="1" widget="monetary" class="o_avea_workspace_kpi_value"/>
+                        </div>
+                    </div>
+
+                    <div class="o_avea_loyalty_settings">
+                        <div class="o_avea_stock_product_panel o_avea_loyalty_panel">
+                            <h2 class="o_avea_workspace_section_title">Club</h2>
+                            <div class="o_avea_stock_product_fields">
+                                <div class="o_avea_workspace_info_item">
+                                    <span class="o_avea_workspace_info_label">Name</span>
+                                    <field name="program_name" nolabel="1"/>
+                                </div>
+                                <div class="o_avea_workspace_info_item o_avea_promotion_check_row">
+                                    <field name="active" nolabel="1"/>
+                                    <span class="o_avea_workspace_info_label">Club is on at the till</span>
+                                </div>
+                            </div>
+                            <p class="text-muted o_avea_loyalty_hint">
+                                Extra points from Promotions still stack on this club.
+                            </p>
+                        </div>
+
+                        <div class="o_avea_stock_product_panel o_avea_loyalty_panel">
+                            <h2 class="o_avea_workspace_section_title">Earn</h2>
+                            <p class="text-muted o_avea_loyalty_hint">
+                                Spend is the usual shop club: 1 point for every amount they pay. Each sale awards a flat amount instead.
+                            </p>
+                            <div class="o_avea_stock_product_fields">
+                                <div class="o_avea_workspace_info_item o_avea_stock_product_fields_span">
+                                    <span class="o_avea_workspace_info_label">How they earn</span>
+                                    <field name="earn_mode" nolabel="1" widget="radio" options="{'horizontal': true}"/>
+                                </div>
+                                <div class="o_avea_workspace_info_item" invisible="earn_mode != 'money'">
+                                    <span class="o_avea_workspace_info_label">Spend for 1 point</span>
+                                    <field name="earn_amount" nolabel="1" widget="monetary"/>
+                                </div>
+                                <div class="o_avea_workspace_info_item" invisible="earn_mode != 'order'">
+                                    <span class="o_avea_workspace_info_label">Points per sale</span>
+                                    <field name="earn_points_per_sale" nolabel="1"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="o_avea_stock_product_panel o_avea_loyalty_panel">
+                            <h2 class="o_avea_workspace_section_title">Redeem</h2>
+                            <p class="text-muted o_avea_loyalty_hint">
+                                This is what Use Loyalty Points is worth on the payment screen.
+                            </p>
+                            <div class="o_avea_stock_product_fields">
+                                <div class="o_avea_workspace_info_item">
+                                    <span class="o_avea_workspace_info_label">1 point is worth</span>
+                                    <field name="point_value" nolabel="1" widget="monetary"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="o_avea_stock_product_panel o_avea_loyalty_panel o_avea_loyalty_panel--expiry">
+                            <h2 class="o_avea_workspace_section_title">Expiry</h2>
+                            <p class="text-muted o_avea_loyalty_hint">
+                                Never is safest. Quiet-account expiry wipes the whole balance. From date earned drops unused batches, like a coffee-shop stamp card. Check consumer rules before you turn this on.
+                            </p>
+                            <div class="o_avea_stock_product_fields">
+                                <div class="o_avea_workspace_info_item">
+                                    <span class="o_avea_workspace_info_label">Points expire</span>
+                                    <field name="expiry_mode" nolabel="1"/>
+                                </div>
+                                <div class="o_avea_workspace_info_item" invisible="expiry_mode == 'never'">
+                                    <span class="o_avea_workspace_info_label">After</span>
+                                    <field name="expiry_months" nolabel="1"/>
+                                </div>
+                            </div>
+                            <p class="o_avea_loyalty_expiry_preview" invisible="expiry_mode == 'never'">
+                                <field name="expiry_summary" nolabel="1" readonly="1"/>
+                            </p>
+                            <p class="o_avea_loyalty_expiry_preview" invisible="expiry_mode != 'never'">
+                                <field name="expiry_summary" nolabel="1" readonly="1"/>
+                            </p>
+                            <button
+                                name="action_run_expiry"
+                                type="object"
+                                string="Run expiry now"
+                                class="btn btn-secondary"
+                                invisible="expiry_mode == 'never'"
+                                confirm="Expire points that already fall outside this rule? This cannot be undone."
+                            />
+                        </div>
+                    </div>
+
+                    <div class="o_avea_stock_product_panel o_avea_loyalty_deal">
+                        <strong>In plain words</strong>
+                        <p>
+                            <field name="deal_summary" nolabel="1" readonly="1"/>
+                        </p>
+                    </div>
+
+                    <div class="o_avea_stock_product_panel o_avea_loyalty_members">
+                        <h2 class="o_avea_workspace_section_title">Balances</h2>
+                        <p class="text-muted o_avea_loyalty_hint">
+                            Highest balances first. Search by name, phone, or email.
+                        </p>
+                        <div class="o_avea_loyalty_member_search">
+                            <field name="member_search" nolabel="1" placeholder="Find a customer"/>
+                            <button name="action_search_members" type="object" string="Show" class="btn btn-primary"/>
+                        </div>
+                        <field name="member_ids" nolabel="1" readonly="1">
+                            <list create="false" edit="false" delete="false">
+                                <field name="partner_id" string="Customer"/>
+                                <field name="points_display" string="Balance"/>
+                                <field name="last_activity_display" string="Last activity"/>
+                                <button name="action_open_customer" type="object" string="Open" class="btn-link"/>
+                                <button name="action_adjust_points" type="object" string="Adjust" class="btn-link"/>
+                                <field name="points" column_invisible="True"/>
+                                <field name="card_id" column_invisible="True"/>
+                            </list>
+                        </field>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_avea_loyalty_adjust_form" model="ir.ui.view">
+        <field name="name">avea.loyalty.adjust.form</field>
+        <field name="model">avea.loyalty.adjust</field>
+        <field name="arch" type="xml">
+            <form string="Adjust points">
+                <sheet>
+                    <field name="program_id" invisible="1"/>
+                    <div class="o_avea_workspace_info_item">
+                        <span class="o_avea_workspace_info_label">Customer</span>
+                        <field name="partner_id" nolabel="1" options="{'no_create': True}"/>
+                    </div>
+                    <div class="o_avea_workspace_info_item">
+                        <span class="o_avea_workspace_info_label">Add or remove</span>
+                        <field name="points_delta" nolabel="1"/>
+                    </div>
+                    <div class="o_avea_workspace_info_item">
+                        <span class="o_avea_workspace_info_label">Reason</span>
+                        <field name="reason" nolabel="1" placeholder="e.g. Goodwill, till correction"/>
+                    </div>
+                </sheet>
+                <footer>
+                    <button name="action_apply" type="object" string="Save" class="btn-primary"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_avea_loyalty_centre" model="ir.actions.server">
+        <field name="name">Loyalty</field>
+        <field name="model_id" ref="model_avea_loyalty_centre"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open()</field>
+    </record>
+
+</odoo>
