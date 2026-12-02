@@ -14,8 +14,8 @@
                             <span class="o_avea_workspace_eyebrow">Customers</span>
                             <h1 class="o_avea_workspace_title">Customer statement</h1>
                             <p class="o_avea_workspace_section_subtitle">
-                                Running list of invoices, payments, and credit notes.
-                                Debit is what we billed. Credit is what they paid. Closing is what they still owe.
+                                Running list of till sales, invoices, and payments.
+                                Debit is what they bought. Credit is what they paid. Closing is what they still owe.
                             </p>
                             <div class="o_avea_customer_statement_filters">
                                 <div class="o_avea_custom_period_field o_avea_customer_statement_customer">
@@ -76,7 +76,7 @@
                                 <field name="opening_balance" nolabel="1" readonly="1" widget="monetary" class="o_avea_workspace_hero_stat_value"/>
                             </div>
                             <div class="o_avea_workspace_hero_stat">
-                                <span class="o_avea_workspace_hero_stat_label">Invoices</span>
+                                <span class="o_avea_workspace_hero_stat_label">Sales</span>
                                 <field name="invoice_total" nolabel="1" readonly="1" widget="monetary" class="o_avea_workspace_hero_stat_value"/>
                             </div>
                             <div class="o_avea_workspace_hero_stat">
@@ -117,6 +117,7 @@
                                 <field name="is_opening" column_invisible="True"/>
                                 <field name="currency_id" column_invisible="True"/>
                                 <field name="move_id" column_invisible="True"/>
+                                <field name="pos_order_id" column_invisible="True"/>
                             </list>
                         </field>
                     </div>

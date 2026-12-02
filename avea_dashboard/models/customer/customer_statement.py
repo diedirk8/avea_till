@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from odoo import _, api, fields, models
 from odoo.tools.misc import format_date
@@ -50,14 +50,19 @@ class AveaCustomerStatementLine(models.TransientModel):
     )
     currency_id = fields.Many2one(related="statement_id.currency_id")
     move_id = fields.Many2one("account.move", string="Entry")
+    pos_order_id = fields.Many2one("pos.order", string="Till sale")
     is_opening = fields.Boolean()
 
     def action_open_document(self):
         self.ensure_one()
-        if self.is_opening or not self.move_id:
+        if self.is_opening:
+            return False
+        ctx = dict(self.env.context, avea_customer_workspace=True)
+        if self.pos_order_id:
+            return self.pos_order_id.with_context(ctx).get_formview_action()
+        if not self.move_id:
             return False
         move = self.move_id
-        ctx = dict(self.env.context, avea_customer_workspace=True)
         if move.move_type in ("out_invoice", "out_refund"):
             return move.with_context(ctx).get_formview_action()
         statement_line = self.env["account.bank.statement.line"].search(
@@ -240,6 +245,151 @@ class AveaCustomerStatement(models.TransientModel):
             return statement_line.payment_ref
         return move.ref or move.name
 
+    def _avea_local_date(self, value):
+        if not value:
+            return False
+        if isinstance(value, datetime):
+            return fields.Datetime.context_timestamp(self, value).date()
+        return fields.Date.to_date(value)
+
+    def _avea_pos_sale_description(self, order):
+        names = [
+            (line.full_product_name or line.product_id.display_name or "").strip()
+            for line in order.lines
+        ]
+        names = [name for name in names if name]
+        if not names:
+            return order.name
+        return ", ".join(names)[:180]
+
+    def _avea_pos_orders(self, partner, date_from=None, date_to=None):
+        commercial = self._avea_statement_partner(partner)
+        if not commercial:
+            return self.env["pos.order"]
+        paid_states = self.env["pos.session"]._avea_paid_order_states()
+        domain = [
+            ("partner_id", "child_of", commercial.id),
+            ("company_id", "=", self.env.company.id),
+            ("state", "in", paid_states),
+        ]
+        if date_from:
+            domain.append(
+                (
+                    "date_order",
+                    ">=",
+                    datetime.combine(date_from - timedelta(days=1), time.min),
+                )
+            )
+        if date_to:
+            domain.append(
+                (
+                    "date_order",
+                    "<=",
+                    datetime.combine(date_to + timedelta(days=1), time.max),
+                )
+            )
+        return self.env["pos.order"].sudo().search(domain, order="date_order asc, id asc")
+
+    def _avea_pos_order_residual(self, order):
+        paid = sum(order.payment_ids.mapped("amount"))
+        return (order.amount_total or 0.0) - paid
+
+    def _avea_pos_balance_before(self, partner, before_date):
+        currency = self.env.company.currency_id
+        total = 0.0
+        for order in self._avea_pos_orders(partner, date_to=before_date - timedelta(days=1)):
+            if order.account_move:
+                continue
+            if self._avea_local_date(order.date_order) >= before_date:
+                continue
+            residual = self._avea_pos_order_residual(order)
+            if not currency.is_zero(residual):
+                total += residual
+        return total
+
+    def _avea_pos_statement_events(self, partner, start, end):
+        currency = self.env.company.currency_id
+        events = []
+        for order in self._avea_pos_orders(partner, start, end):
+            order_date = self._avea_local_date(order.date_order)
+            if not order_date or order_date < start or order_date > end:
+                continue
+            if order.account_move:
+                continue
+            sale = order.amount_total or 0.0
+            if not currency.is_zero(sale):
+                events.append(
+                    {
+                        "date": order_date,
+                        "reference": order.name,
+                        "transaction_type": _("Till sale"),
+                        "description": self._avea_pos_sale_description(order),
+                        "debit": sale if sale > 0 else 0.0,
+                        "credit": -sale if sale < 0 else 0.0,
+                        "move_id": False,
+                        "pos_order_id": order.id,
+                        "sort_key": (order_date, 0, order.id),
+                    }
+                )
+            for payment in order.payment_ids:
+                amount = payment.amount or 0.0
+                if currency.is_zero(amount):
+                    continue
+                pay_date = self._avea_local_date(payment.payment_date) or order_date
+                method = payment.payment_method_id.name or _("Payment")
+                if payment.is_change:
+                    method = _("Change — %s") % method
+                events.append(
+                    {
+                        "date": pay_date,
+                        "reference": order.name,
+                        "transaction_type": _("Payment"),
+                        "description": method,
+                        "debit": -amount if amount < 0 else 0.0,
+                        "credit": amount if amount > 0 else 0.0,
+                        "move_id": False,
+                        "pos_order_id": order.id,
+                        "sort_key": (pay_date, 1, payment.id),
+                    }
+                )
+        return events
+
+    def _avea_account_statement_events(self, partner, start, end):
+        currency = self.env.company.currency_id
+        events = []
+        lines = self.env["account.move.line"].sudo().search(
+            self._avea_receivable_domain(partner, start, end),
+            order="date asc, id asc",
+        )
+        for receivable_line in lines:
+            change = (receivable_line.debit or 0.0) - (receivable_line.credit or 0.0)
+            if currency.is_zero(change):
+                continue
+            move = receivable_line.move_id
+            trans_type, description = self._avea_line_type_and_description(
+                move, receivable_line
+            )
+            events.append(
+                {
+                    "date": receivable_line.date,
+                    "reference": self._avea_line_reference(move, receivable_line),
+                    "transaction_type": trans_type,
+                    "description": description,
+                    "debit": change if change > 0 else 0.0,
+                    "credit": -change if change < 0 else 0.0,
+                    "move_id": move.id,
+                    "pos_order_id": False,
+                    "sort_key": (
+                        receivable_line.date,
+                        0 if change > 0 else 1,
+                        receivable_line.id,
+                    ),
+                }
+            )
+        events.extend(self._avea_pos_statement_events(partner, start, end))
+        events.sort(key=lambda event: event["sort_key"])
+        return events
+
     @api.model
     def action_open(self, partner=None, period=PERIOD_MTD, date_from=None, date_to=None):
         period, start, end = self._avea_statement_dates(period, date_from, date_to)
@@ -253,6 +403,7 @@ class AveaCustomerStatement(models.TransientModel):
         open_vals = []
         if partner:
             opening = self._avea_receivable_balance_before(partner, start)
+            opening += self._avea_pos_balance_before(partner, start)
             closing = opening
             line_vals.append(
                 {
@@ -268,36 +419,25 @@ class AveaCustomerStatement(models.TransientModel):
                     "is_opening": True,
                 }
             )
-            MoveLine = self.env["account.move.line"].sudo()
-            lines = MoveLine.search(
-                self._avea_receivable_domain(partner, start, end),
-                order="date asc, id asc",
-            )
             sequence = 10
-            for receivable_line in lines:
-                change = (receivable_line.debit or 0.0) - (receivable_line.credit or 0.0)
-                if currency.is_zero(change):
-                    continue
-                debit = change if change > 0 else 0.0
-                credit = -change if change < 0 else 0.0
-                closing += change
+            for event in self._avea_account_statement_events(partner, start, end):
+                debit = event["debit"]
+                credit = event["credit"]
+                closing += debit - credit
                 invoice_total += debit
                 payment_total += credit
-                move = receivable_line.move_id
-                trans_type, description = self._avea_line_type_and_description(
-                    move, receivable_line
-                )
                 line_vals.append(
                     {
                         "sequence": sequence,
-                        "date": receivable_line.date,
-                        "reference": self._avea_line_reference(move, receivable_line),
-                        "transaction_type": trans_type,
-                        "description": description,
+                        "date": event["date"],
+                        "reference": event["reference"],
+                        "transaction_type": event["transaction_type"],
+                        "description": event["description"],
                         "debit": debit,
                         "credit": credit,
                         "balance": closing,
-                        "move_id": move.id,
+                        "move_id": event.get("move_id") or False,
+                        "pos_order_id": event.get("pos_order_id") or False,
                     }
                 )
                 sequence += 1

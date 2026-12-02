@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 from odoo import Command, fields
@@ -13,6 +13,7 @@ class TestAveaCustomerStatement(TestPoSCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.config = cls.basic_config
         cls.manager = cls.env["res.users"].create(
             {
                 "name": "Avea Customer Statement Manager",
@@ -198,3 +199,69 @@ class TestAveaCustomerStatement(TestPoSCommon):
         bare = self.env["avea.customer.statement"].create({})
         with self.assertRaises(UserError):
             bare.action_print_statement()
+
+    def test_till_sale_without_invoice_appears(self):
+        product = self.create_product(
+            "Statement Till Product", self.categ_basic, 80.0, 30.0
+        )
+        self.basic_config.write({"payment_method_ids": [(6, 0, self.cash_pm1.ids)]})
+        self.open_new_session(0)
+        when = datetime(2026, 10, 12, 9, 47, 28)
+        order_data = self.create_ui_order_data(
+            pos_order_lines_ui_args=[(product, 1)],
+            customer=self.partner,
+            payments=[(self.cash_pm1, 80.0)],
+            uuid="stmt-till-uninvoiced",
+        )
+        order = self.env["pos.order"].browse(
+            self.env["pos.order"].sync_from_ui([order_data])["pos.order"][0]["id"]
+        )
+        order.write({"date_order": when})
+        order.payment_ids.write({"payment_date": when})
+        self.assertFalse(order.account_move)
+        statement = self._statement(date(2026, 8, 1), date(2026, 12, 2))
+        sale = statement.line_ids.filtered(
+            lambda line: line.pos_order_id == order and line.transaction_type == "Till sale"
+        )
+        payment = statement.line_ids.filtered(
+            lambda line: line.pos_order_id == order and line.transaction_type == "Payment"
+        )
+        self.assertEqual(len(sale), 1)
+        self.assertAlmostEqual(sale.debit, 80.0, places=2)
+        self.assertEqual(len(payment), 1)
+        self.assertAlmostEqual(payment.credit, 80.0, places=2)
+        self.assertAlmostEqual(statement.invoice_total, 80.0, places=2)
+        self.assertAlmostEqual(statement.payment_total, 80.0, places=2)
+        self.assertAlmostEqual(statement.closing_balance, 0.0, places=2)
+
+    def test_invoiced_till_sale_is_not_listed_twice(self):
+        invoice = self._create_customer_move(
+            "out_invoice", 80.0, "INV-TILL", date(2026, 10, 12)
+        )
+        product = self.create_product(
+            "Statement Invoiced Till", self.categ_basic, 80.0, 30.0
+        )
+        self.basic_config.write({"payment_method_ids": [(6, 0, self.cash_pm1.ids)]})
+        self.open_new_session(0)
+        order_data = self.create_ui_order_data(
+            pos_order_lines_ui_args=[(product, 1)],
+            customer=self.partner,
+            payments=[(self.cash_pm1, 80.0)],
+            uuid="stmt-till-invoiced",
+        )
+        order = self.env["pos.order"].browse(
+            self.env["pos.order"].sync_from_ui([order_data])["pos.order"][0]["id"]
+        )
+        order.write(
+            {
+                "date_order": datetime(2026, 10, 12, 9, 0, 0),
+                "account_move": invoice.id,
+            }
+        )
+        statement = self._statement(date(2026, 10, 1), date(2026, 10, 31))
+        self.assertFalse(
+            statement.line_ids.filtered(lambda line: line.transaction_type == "Till sale")
+        )
+        self.assertTrue(
+            statement.line_ids.filtered(lambda line: line.move_id == invoice)
+        )

@@ -22,7 +22,7 @@
                     <div t-field="doc.opening_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
                 </div>
                 <div class="col-3">
-                    <strong>Invoices</strong>
+                    <strong t-out="sales_heading or 'Invoices'"/>
                     <div t-field="doc.invoice_total" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
                 </div>
                 <div class="col-3">
@@ -103,6 +103,7 @@
             <t t-foreach="docs" t-as="doc">
                 <t t-set="avea_report_title">Customer statement</t>
                 <t t-set="partner_heading">Customer</t>
+                <t t-set="sales_heading">Sales</t>
                 <t t-call="avea_till.report_avea_account_statement_document"/>
             </t>
         </t>
