@@ -264,6 +264,13 @@ class ResPartnerSupplierCentre(models.Model):
         action["context"] = ctx
         return action
 
+    def action_avea_open_supplier_statement(self):
+        self.ensure_one()
+        return self.env["avea.supplier.statement"].action_open(
+            partner=self,
+            period="mtd",
+        )
+
     def action_avea_open_supplier_bills(self):
         self.ensure_one()
         action = self.env["ir.actions.act_window"]._for_xml_id(

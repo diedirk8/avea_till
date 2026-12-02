@@ -121,7 +121,7 @@ class TestAveaNav(TestPoSCommon):
         suppliers = next(s for s in nav["sections"] if s["id"] == "suppliers")
         self.assertEqual(
             [item["label"] for item in suppliers["items"]],
-            ["Suppliers", "Bills", "Payments"],
+            ["Suppliers", "Statement", "Bills", "Payments"],
         )
 
         nav = self.owner._avea_nav_structure()

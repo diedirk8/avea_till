@@ -196,6 +196,10 @@ class AveaNavMixin(models.AbstractModel):
                         "menu_xmlid": "avea_till.menu_avea_supplier_centre",
                     },
                     {
+                        "label": "Statement",
+                        "menu_xmlid": "avea_till.menu_avea_supplier_statement",
+                    },
+                    {
                         "label": "Bills",
                         "menu_xmlid": "avea_till.menu_avea_bills",
                     },

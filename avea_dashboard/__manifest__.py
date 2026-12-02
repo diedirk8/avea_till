@@ -21,7 +21,7 @@ Features:
 - Receive Stock, Return Stock, Stock Take, and Use Stock (internal consumption)
 - Avea Promotions (wrapper over Odoo Discount & Loyalty), including Combo Price
 """,
-    "version": "19.0.3.14.294",
+    "version": "19.0.3.14.295",
     "author": "Avea Software",
     "website": "https://github.com/diedirk8/avea_dashboard",
     "license": "LGPL-3",
@@ -106,6 +106,7 @@ Features:
         "views/supplier/supplier_pay_bills_wizard_views.xml",
         "views/supplier/supplier_opening_arrears_wizard_views.xml",
         "views/supplier/supplier_bill_views.xml",
+        "views/supplier/supplier_statement_views.xml",
         "views/supplier/supplier_menu.xml",
         "views/employee/employee_views.xml",
         "views/employee/employee_pay_views.xml",

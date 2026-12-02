@@ -23,12 +23,21 @@
     />
 
     <menuitem
+        id="menu_avea_supplier_statement"
+        name="Statement"
+        parent="menu_avea_suppliers_hub"
+        action="action_avea_supplier_statement"
+        groups="avea_till.group_avea_manager"
+        sequence="2"
+    />
+
+    <menuitem
         id="menu_avea_bills"
         name="Bills"
         parent="menu_avea_suppliers_hub"
         action="action_avea_bills"
         groups="avea_till.group_avea_manager"
-        sequence="2"
+        sequence="3"
     />
 
     <menuitem
@@ -37,7 +46,7 @@
         parent="menu_avea_suppliers_hub"
         action="action_avea_supplier_payments"
         groups="avea_till.group_avea_manager"
-        sequence="3"
+        sequence="4"
     />
 
 </odoo>

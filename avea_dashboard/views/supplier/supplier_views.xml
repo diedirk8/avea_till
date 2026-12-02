@@ -159,6 +159,13 @@
                                 invisible="not id"
                             />
                             <button
+                                string="Statement"
+                                name="action_avea_open_supplier_statement"
+                                type="object"
+                                class="btn btn-secondary"
+                                invisible="not id"
+                            />
+                            <button
                                 string="Bills"
                                 name="action_avea_open_supplier_bills"
                                 type="object"

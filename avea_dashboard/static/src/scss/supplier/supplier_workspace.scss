@@ -26,6 +26,75 @@
     }
 }
 
+.o_form_view.o_avea_workspace--supplier-statement {
+    .o_avea_supplier_statement_filters {
+        align-items: flex-end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem 0.75rem;
+        margin-top: 0.85rem;
+        max-width: 36rem;
+    }
+
+    .o_avea_supplier_statement_supplier {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+
+    .o_avea_supplier_statement_table_card .o_list_renderer {
+        max-height: min(70vh, 36rem);
+        overflow: auto;
+    }
+
+    .o_avea_supplier_statement_lines .o_list_table {
+        td[name="debit"],
+        td[name="credit"],
+        td[name="balance"],
+        th[data-name="debit"],
+        th[data-name="credit"],
+        th[data-name="balance"] {
+            text-align: right;
+            white-space: nowrap;
+        }
+    }
+
+    .o_avea_supplier_statement_open .o_list_renderer {
+        max-height: 18rem;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .o_form_view.o_avea_workspace--supplier-statement {
+        .o_avea_supplier_statement_lines .o_list_table {
+            table-layout: auto;
+            width: 100%;
+
+            th,
+            td {
+                font-size: 0.7rem;
+                padding-left: 0.3rem;
+                padding-right: 0.3rem;
+            }
+
+            th[data-name="description"],
+            td[name="description"] {
+                display: none !important;
+            }
+
+            td[name="debit"],
+            td[name="credit"],
+            td[name="balance"],
+            td[name="debit"] .o_field_widget,
+            td[name="credit"] .o_field_widget,
+            td[name="balance"] .o_field_widget {
+                overflow: visible !important;
+                text-overflow: clip !important;
+                white-space: nowrap !important;
+            }
+        }
+    }
+}
+
 .o_form_view.o_avea_workspace--supplier {
     .o_avea_supplier_open_hint {
         margin: 0 0 0.65rem;
