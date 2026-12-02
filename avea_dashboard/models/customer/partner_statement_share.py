@@ -15,6 +15,10 @@ class AveaPartnerStatementShare(models.AbstractModel):
     def _avea_statement_report_xmlid(self):
         raise NotImplementedError
 
+    def _avea_loyalty_qweb_values(self):
+        """Customer statements override this. Suppliers have no loyalty."""
+        return None
+
     def _avea_statement_missing_partner_error(self):
         return _("Choose a customer first.")
 

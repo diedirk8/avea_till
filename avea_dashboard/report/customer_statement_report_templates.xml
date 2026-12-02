@@ -34,7 +34,7 @@
                     <div t-field="doc.closing_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
                 </div>
             </div>
-            <t t-set="loyalty" t-value="doc._avea_loyalty_qweb_values() if show_loyalty and hasattr(doc, '_avea_loyalty_qweb_values') else None"/>
+            <t t-set="loyalty" t-value="show_loyalty and doc._avea_loyalty_qweb_values()"/>
             <t t-if="loyalty">
                 <div class="row mb-3">
                     <div class="col-4">
