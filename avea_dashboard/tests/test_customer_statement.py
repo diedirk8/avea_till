@@ -157,6 +157,26 @@ class TestAveaCustomerStatement(TestPoSCommon):
         self.assertNotIn(this_move.id, move_ids)
         self.assertAlmostEqual(statement.invoice_total, 210.0, places=2)
 
+    def test_show_reloads_customer_and_custom_dates(self):
+        statement = self._statement(date(2026, 9, 1), date(2026, 9, 30))
+        other = self.env["res.partner"].create(
+            {"name": "Other Statement Customer", "customer_rank": 1}
+        )
+        statement.write(
+            {
+                "partner_id": other.id,
+                "period": "custom",
+                "date_from": date(2026, 8, 1),
+                "date_to": date(2026, 8, 31),
+            }
+        )
+        action = statement.action_apply()
+        refreshed = self.env["avea.customer.statement"].browse(action["res_id"])
+        self.assertEqual(refreshed.partner_id, other)
+        self.assertEqual(refreshed.date_from, date(2026, 8, 1))
+        self.assertEqual(refreshed.date_to, date(2026, 8, 31))
+        self.assertEqual(refreshed.period, "custom")
+
     def test_statement_shows_loyalty_balance_and_period_activity(self):
         program = self.env["loyalty.program"].create(
             {
