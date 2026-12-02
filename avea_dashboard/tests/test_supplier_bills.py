@@ -884,6 +884,176 @@ class TestAveaSupplierBills(TestPoSCommon):
             )
         )
 
+    def test_pay_bills_wizard_applies_existing_credit_without_eft(self):
+        today = fields.Date.context_today(self.env.user)
+        first = self._create_vendor_move(
+            "in_invoice", 6691.60, "INV-CREDIT-SRC", today, due=today
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        surplus = 1308.40
+        seed = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "payment_amount": first.amount_residual + surplus,
+                "leftover_action": "supplier_credit",
+            }
+        )
+        for line in seed.line_ids:
+            if line.bill_id == first:
+                line.pay = True
+                line.amount = first.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        seed.action_pay()
+        next_bill = self._create_vendor_move(
+            "in_invoice", 2000.0, "INV-CREDIT-DST", today, due=today
+        )
+        wizard = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "use_supplier_credit": True,
+                "payment_amount": 0.0,
+            }
+        )
+        for line in wizard.line_ids:
+            if line.bill_id == next_bill:
+                line.pay = True
+                line.amount = next_bill.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        action = wizard.action_pay()
+        next_bill.invalidate_recordset()
+        self.partner.invalidate_recordset()
+        self.assertEqual(action["res_model"], "res.partner")
+        self.assertEqual(action["res_id"], self.partner.id)
+        self.assertAlmostEqual(
+            next_bill.amount_residual, next_bill.amount_total - surplus, places=2
+        )
+        self.assertTrue(
+            self.env.company.currency_id.is_zero(
+                self.partner.avea_supplier_credit_available
+            )
+        )
+
+    def test_pay_bills_wizard_applies_credit_then_bank_remainder(self):
+        today = fields.Date.context_today(self.env.user)
+        first = self._create_vendor_move(
+            "in_invoice", 6691.60, "INV-CREDIT-BANK-SRC", today, due=today
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        surplus = 1308.40
+        seed = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "payment_amount": first.amount_residual + surplus,
+                "leftover_action": "supplier_credit",
+            }
+        )
+        for line in seed.line_ids:
+            if line.bill_id == first:
+                line.pay = True
+                line.amount = first.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        seed.action_pay()
+        next_bill = self._create_vendor_move(
+            "in_invoice", 2000.0, "INV-CREDIT-BANK-DST", today, due=today
+        )
+        remainder = next_bill.amount_residual - surplus
+        wizard = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "use_supplier_credit": True,
+                "payment_amount": remainder,
+            }
+        )
+        for line in wizard.line_ids:
+            if line.bill_id == next_bill:
+                line.pay = True
+                line.amount = remainder
+            else:
+                line.pay = False
+                line.amount = 0.0
+        wizard.action_pay()
+        next_bill.invalidate_recordset()
+        self.partner.invalidate_recordset()
+        self.assertTrue(next_bill.currency_id.is_zero(next_bill.amount_residual))
+        self.assertTrue(
+            self.env.company.currency_id.is_zero(
+                self.partner.avea_supplier_credit_available
+            )
+        )
+
+    def test_pay_bills_wizard_credit_covers_gap_when_pay_now_is_full_due(self):
+        today = fields.Date.context_today(self.env.user)
+        first = self._create_vendor_move(
+            "in_invoice", 6691.60, "INV-CREDIT-FULL-SRC", today, due=today
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        surplus = 1308.40
+        seed = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "payment_amount": first.amount_residual + surplus,
+                "leftover_action": "supplier_credit",
+            }
+        )
+        for line in seed.line_ids:
+            if line.bill_id == first:
+                line.pay = True
+                line.amount = first.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        seed.action_pay()
+        next_bill = self._create_vendor_move(
+            "in_invoice", 2000.0, "INV-CREDIT-FULL-DST", today, due=today
+        )
+        remainder = next_bill.amount_residual - surplus
+        wizard = self.env["avea.supplier.pay.bills.wizard"].create(
+            {
+                "partner_id": self.partner.id,
+                "pay_date": today,
+                "journal_id": journal.id,
+                "use_supplier_credit": True,
+                "payment_amount": remainder,
+            }
+        )
+        for line in wizard.line_ids:
+            if line.bill_id == next_bill:
+                line.pay = True
+                line.amount = next_bill.amount_residual
+            else:
+                line.pay = False
+                line.amount = 0.0
+        wizard.action_pay()
+        next_bill.invalidate_recordset()
+        self.partner.invalidate_recordset()
+        self.assertTrue(next_bill.currency_id.is_zero(next_bill.amount_residual))
+        self.assertTrue(
+            self.env.company.currency_id.is_zero(
+                self.partner.avea_supplier_credit_available
+            )
+        )
+
     def test_opening_arrears_creates_open_bill(self):
         equity = self.env["account.account"].search(
             [

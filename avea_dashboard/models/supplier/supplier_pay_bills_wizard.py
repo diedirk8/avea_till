@@ -73,6 +73,27 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
         ],
         string="What's left of this payment?",
     )
+    use_supplier_credit = fields.Boolean(
+        string="Apply supplier credit",
+    )
+    supplier_credit_available = fields.Monetary(
+        string="Credit available",
+        currency_field="currency_id",
+        compute="_compute_supplier_credit_available",
+    )
+    has_supplier_credit = fields.Boolean(
+        compute="_compute_supplier_credit_available",
+    )
+    credit_to_apply = fields.Monetary(
+        string="Credit to apply",
+        currency_field="currency_id",
+        compute="_compute_credit_preview",
+    )
+    amount_after_credit = fields.Monetary(
+        string="Still needed from bank",
+        currency_field="currency_id",
+        compute="_compute_credit_preview",
+    )
 
     @api.depends("company_id")
     def _compute_available_journal_ids(self):
@@ -82,7 +103,53 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
                 company.sudo()._avea_expense_journals() if company else False
             )
 
-    @api.depends("line_ids.pay", "line_ids.amount", "payment_amount", "currency_id")
+    @api.depends("partner_id", "company_id")
+    def _compute_supplier_credit_available(self):
+        mixin = self.env["avea.stock.mixin"]
+        for wizard in self:
+            partner = wizard.partner_id
+            company = wizard.company_id
+            available = (
+                mixin._avea_supplier_credit_available(partner, company)
+                if partner and company
+                else 0.0
+            )
+            wizard.supplier_credit_available = available
+            wizard.has_supplier_credit = available > 0.0
+
+    @api.depends(
+        "use_supplier_credit",
+        "supplier_credit_available",
+        "line_ids.pay",
+        "line_ids.amount_due",
+        "currency_id",
+    )
+    def _compute_credit_preview(self):
+        for wizard in self:
+            currency = wizard.currency_id or wizard.env.company.currency_id
+            ticked_due = currency.round(
+                sum(
+                    (line.amount_due or 0.0)
+                    for line in wizard.line_ids.filtered("pay")
+                )
+            )
+            if wizard.use_supplier_credit:
+                apply = currency.round(
+                    min(wizard.supplier_credit_available or 0.0, ticked_due)
+                )
+            else:
+                apply = 0.0
+            wizard.credit_to_apply = apply
+            wizard.amount_after_credit = currency.round(max(ticked_due - apply, 0.0))
+
+    @api.depends(
+        "line_ids.pay",
+        "line_ids.amount",
+        "payment_amount",
+        "currency_id",
+        "use_supplier_credit",
+        "credit_to_apply",
+    )
     def _compute_amount_total(self):
         for wizard in self:
             currency = wizard.currency_id or wizard.env.company.currency_id
@@ -95,12 +162,24 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
             applied = currency.round(sum(selected.mapped("amount")))
             wizard.amount_total = applied
             payment = currency.round(wizard.payment_amount or 0.0)
+            credit = (
+                currency.round(wizard.credit_to_apply or 0.0)
+                if wizard.use_supplier_credit
+                else 0.0
+            )
+            if (
+                credit
+                and currency.compare_amounts(applied, payment) > 0
+            ):
+                bank_applied = currency.round(max(applied - credit, 0.0))
+            else:
+                bank_applied = applied
             if currency.compare_amounts(payment, 0.0) > 0:
-                leftover = currency.round(max(payment - applied, 0.0))
+                leftover = currency.round(max(payment - bank_applied, 0.0))
                 wizard.amount_on_account = leftover
                 wizard.has_leftover = currency.compare_amounts(leftover, 0.0) > 0
-                if currency.compare_amounts(applied, payment) > 0:
-                    wizard.amount_over_payment = currency.round(applied - payment)
+                if currency.compare_amounts(bank_applied, payment) > 0:
+                    wizard.amount_over_payment = currency.round(bank_applied - payment)
                     wizard.payment_warning = _(
                         "Pay now is %(applied)s but this payment is only %(payment)s. "
                         "Lower the amounts on the bills.",
@@ -190,6 +269,7 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
     def _onchange_partner_id(self):
         self.line_ids = [(5, 0, 0)]
         self.leftover_action = False
+        self.use_supplier_credit = False
         if not self.partner_id or not self.company_id:
             return
         self.line_ids = self._avea_line_commands(
@@ -252,60 +332,52 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
             line.amount = amount
             line.pay = bool(currency.compare_amounts(amount, 0.0) > 0)
 
+    def _avea_selected_pay_lines(self):
+        return self.line_ids.filtered(
+            lambda line: line.pay
+            and line.currency_id
+            and line.currency_id.compare_amounts(line.amount or 0.0, 0.0) > 0
+        )
+
+    def _avea_ticked_lines(self):
+        return self.line_ids.filtered("pay")
+
+    def _avea_check_bill_line(self, line):
+        bill = line.bill_id.sudo()
+        if bill.move_type != "in_invoice" or bill.state != "posted":
+            raise UserError(_("Choose posted supplier bills."))
+        if bill.partner_id != self.partner_id:
+            raise UserError(_("Those bills are not all for this supplier."))
+        return bill
+
     def action_pay(self):
         self.ensure_one()
         if not self.partner_id:
             raise UserError(_("Choose the supplier you paid."))
         currency = self.currency_id or self.env.company.currency_id
+        mixin = self.env["avea.stock.mixin"]
         payment_amount = currency.round(self.payment_amount or 0.0)
-        if currency.compare_amounts(payment_amount, 0.0) <= 0:
-            raise UserError(_("Enter this payment amount at the top."))
-        selected = self.line_ids.filtered(
-            lambda line: line.pay
-            and line.currency_id
-            and line.currency_id.compare_amounts(line.amount or 0.0, 0.0) > 0
-        )
-        applied = currency.round(sum(selected.mapped("amount")))
-        if currency.compare_amounts(applied, payment_amount) > 0:
-            raise UserError(
-                _(
-                    "You applied %(applied)s but this payment is only %(payment)s.",
-                    applied=formatLang(self.env, applied, currency_obj=currency),
-                    payment=formatLang(self.env, payment_amount, currency_obj=currency),
-                )
+        ticked = self._avea_ticked_lines()
+        selected = self._avea_selected_pay_lines()
+        using_credit = bool(self.use_supplier_credit)
+        if using_credit:
+            available = mixin._avea_supplier_credit_available(
+                self.partner_id, self.company_id
             )
-        if not selected and currency.is_zero(payment_amount):
-            raise UserError(_("Tick bills or enter a payment amount."))
-        leftover = currency.round(max(payment_amount - applied, 0.0))
-        if currency.compare_amounts(leftover, 0.0) > 0:
-            if self.leftover_action == "apply_more":
-                raise UserError(
-                    _(
-                        "Apply the remaining %(leftover)s on other bills below, "
-                        "or choose to keep it on the supplier as credit.",
-                        leftover=formatLang(self.env, leftover, currency_obj=currency),
-                    )
-                )
-            if self.leftover_action != "supplier_credit":
-                raise UserError(
-                    _(
-                        "This payment still has %(leftover)s unassigned. "
-                        "Apply it on more bills, or choose to keep it on the "
-                        "supplier as credit.",
-                        leftover=formatLang(self.env, leftover, currency_obj=currency),
-                    )
-                )
-        allowed = self.company_id.sudo()._avea_expense_journals()
-        if not self.journal_id or self.journal_id not in allowed:
-            raise UserError(_("Choose a cash or bank account to pay from."))
-        allocations = []
-        for line in selected:
+            if currency.compare_amounts(available, 0.0) <= 0:
+                raise UserError(_("There is no supplier credit to apply."))
+            if not ticked:
+                raise UserError(_("Tick the bills you want the credit on."))
+        if currency.compare_amounts(payment_amount, 0.0) <= 0 and not using_credit:
+            raise UserError(_("Enter this payment amount at the top."))
+        for line in ticked | selected:
+            self._avea_check_bill_line(line)
             bill = line.bill_id.sudo()
-            if bill.move_type != "in_invoice" or bill.state != "posted":
-                raise UserError(_("Choose posted supplier bills."))
-            if bill.partner_id != self.partner_id:
-                raise UserError(_("Those bills are not all for this supplier."))
-            if currency.compare_amounts(line.amount or 0.0, bill.amount_residual) > 0:
+            if (
+                not using_credit
+                and currency.compare_amounts(line.amount or 0.0, bill.amount_residual)
+                > 0
+            ):
                 raise UserError(
                     _(
                         "You cannot pay more than is still open on a bill "
@@ -313,28 +385,99 @@ class AveaSupplierPayBillsWizard(models.TransientModel):
                         bill=bill.avea_supplier_bill_label or bill.ref or bill.name,
                     )
                 )
-            allocations.append((bill, line.amount))
-        statement_line = self.env["avea.stock.mixin"]._avea_pay_vendor_bills(
-            allocations,
-            self.journal_id,
-            self.partner_id,
-            self.company_id,
-            self.pay_date or fields.Date.context_today(self),
-            self.payment_ref,
-            payment_amount=payment_amount,
-        )
-        for bill, _amount in allocations:
+        credit_by_bill = {}
+        if using_credit:
+            for line in ticked:
+                bill = line.bill_id.sudo()
+                applied_credit = mixin._avea_apply_supplier_credits_to_bill(
+                    bill, self.partner_id, self.company_id
+                )
+                bill.invalidate_recordset(["amount_residual", "payment_state"])
+                if currency.compare_amounts(applied_credit, 0.0) > 0:
+                    credit_by_bill[bill.id] = applied_credit
+        statement_line = False
+        paid_bills = self.env["account.move"]
+        if currency.compare_amounts(payment_amount, 0.0) > 0:
+            allocations = []
+            applied = 0.0
+            for line in selected:
+                bill = line.bill_id.sudo()
+                residual = bill.amount_residual
+                pay_amount = currency.round(min(line.amount or 0.0, residual))
+                if currency.compare_amounts(pay_amount, 0.0) <= 0:
+                    continue
+                allocations.append((bill, pay_amount))
+                applied = currency.round(applied + pay_amount)
+            if currency.compare_amounts(applied, payment_amount) > 0:
+                raise UserError(
+                    _(
+                        "You applied %(applied)s but this payment is only %(payment)s.",
+                        applied=formatLang(self.env, applied, currency_obj=currency),
+                        payment=formatLang(
+                            self.env, payment_amount, currency_obj=currency
+                        ),
+                    )
+                )
+            leftover = currency.round(max(payment_amount - applied, 0.0))
+            if currency.compare_amounts(leftover, 0.0) > 0:
+                if self.leftover_action == "apply_more":
+                    raise UserError(
+                        _(
+                            "Apply the remaining %(leftover)s on other bills below, "
+                            "or choose to keep it on the supplier as credit.",
+                            leftover=formatLang(
+                                self.env, leftover, currency_obj=currency
+                            ),
+                        )
+                    )
+                if self.leftover_action != "supplier_credit":
+                    raise UserError(
+                        _(
+                            "This payment still has %(leftover)s unassigned. "
+                            "Apply it on more bills, or choose to keep it on the "
+                            "supplier as credit.",
+                            leftover=formatLang(
+                                self.env, leftover, currency_obj=currency
+                            ),
+                        )
+                    )
+            allowed = self.company_id.sudo()._avea_expense_journals()
+            if not self.journal_id or self.journal_id not in allowed:
+                raise UserError(_("Choose a cash or bank account to pay from."))
+            statement_line = mixin._avea_pay_vendor_bills(
+                allocations,
+                self.journal_id,
+                self.partner_id,
+                self.company_id,
+                self.pay_date or fields.Date.context_today(self),
+                self.payment_ref,
+                payment_amount=payment_amount,
+            )
+            for bill, _amount in allocations:
+                paid_bills |= bill
+        elif not credit_by_bill:
+            raise UserError(_("No credit could be applied to those bills."))
+        touched = paid_bills | self.env["account.move"].browse(list(credit_by_bill))
+        for bill in touched:
             receive = bill.avea_linked_receive_id
             if not receive:
                 continue
             bill.invalidate_recordset(["amount_residual", "payment_state"])
-            values = {"paid_from_journal_id": self.journal_id.id}
+            values = {}
+            if self.journal_id and currency.compare_amounts(payment_amount, 0.0) > 0:
+                values["paid_from_journal_id"] = self.journal_id.id
             if bill.currency_id.is_zero(bill.amount_residual):
                 values["mark_as_paid"] = True
-            receive.sudo().write(values)
+            credit_applied = credit_by_bill.get(bill.id)
+            if credit_applied:
+                values["supplier_credit_applied"] = (
+                    receive.supplier_credit_applied or 0.0
+                ) + credit_applied
+            if values:
+                receive.sudo().write(values)
         self.partner_id.invalidate_recordset()
         if not statement_line:
-            return self.env["account.bank.statement.line"].action_avea_open_payments()
+            return self.partner_id.action_avea_open_supplier()
         return statement_line.with_context(
             avea_supplier_workspace=True
         ).get_formview_action()

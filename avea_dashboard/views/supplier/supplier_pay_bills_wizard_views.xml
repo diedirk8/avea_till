@@ -13,6 +13,7 @@
                     <field name="payment_warning" invisible="1"/>
                     <field name="amount_over_payment" invisible="1"/>
                     <field name="has_leftover" invisible="1"/>
+                    <field name="has_supplier_credit" invisible="1"/>
                     <div class="o_avea_pay_bills_card">
                         <div class="o_avea_pay_bills_card_head">Payment</div>
                         <div class="o_avea_pay_bills_fields">
@@ -36,7 +37,7 @@
                                     name="journal_id"
                                     nolabel="1"
                                     options="{'no_create': True, 'no_open': True}"
-                                    required="1"
+                                    required="payment_amount > 0"
                                     placeholder="Bank or cash"
                                 />
                             </div>
@@ -70,6 +71,34 @@
                         invisible="not payment_warning"
                     >
                         <field name="payment_warning" nolabel="1" readonly="1"/>
+                    </div>
+                    <div
+                        class="o_avea_pay_bills_card o_avea_pay_bills_card--credit"
+                        invisible="not has_supplier_credit"
+                    >
+                        <div class="o_avea_pay_bills_card_head">Supplier credit</div>
+                        <div class="o_avea_pay_bills_fields">
+                            <div class="o_avea_workspace_info_item">
+                                <span class="o_avea_workspace_info_label">Credit available</span>
+                                <field name="supplier_credit_available" nolabel="1" widget="monetary" readonly="1"/>
+                            </div>
+                            <div class="o_avea_workspace_info_item o_avea_pay_bills_check_row">
+                                <field name="use_supplier_credit" nolabel="1"/>
+                                <span class="o_avea_workspace_info_label">Apply supplier credit</span>
+                            </div>
+                            <div class="o_avea_workspace_info_item" invisible="not use_supplier_credit">
+                                <span class="o_avea_workspace_info_label">Coming off ticked bills</span>
+                                <field name="credit_to_apply" nolabel="1" widget="monetary" readonly="1"/>
+                            </div>
+                            <div class="o_avea_workspace_info_item" invisible="not use_supplier_credit">
+                                <span class="o_avea_workspace_info_label">EFT still needed</span>
+                                <field name="amount_after_credit" nolabel="1" widget="monetary" readonly="1"/>
+                            </div>
+                        </div>
+                        <p class="text-muted o_avea_pay_bills_credit_hint">
+                            Tick the bills below, then tick Apply supplier credit.
+                            Credit comes off oldest first. This payment is only the extra EFT still leaving the bank — leave it empty if credit covers the bills.
+                        </p>
                     </div>
                     <div class="o_avea_pay_bills_card o_avea_pay_bills_card--bills">
                         <div class="o_avea_pay_bills_card_head">

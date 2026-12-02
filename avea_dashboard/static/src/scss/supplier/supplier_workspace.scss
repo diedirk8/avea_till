@@ -253,6 +253,30 @@
             border-color: var(--avea-brand-border, rgba(196, 92, 38, 0.35));
         }
 
+        .o_avea_pay_bills_card--credit {
+            background: #f3faf6;
+            border-color: #b7dfc7;
+        }
+
+        .o_avea_pay_bills_check_row {
+            align-items: center;
+            display: flex;
+            flex-direction: row;
+            gap: 0.55rem;
+
+            .o_field_boolean {
+                width: auto;
+            }
+
+            .o_avea_workspace_info_label {
+                margin: 0;
+            }
+        }
+
+        .o_avea_pay_bills_credit_hint {
+            margin: 0.75rem 0 0;
+        }
+
         .o_avea_pay_bills_leftover_amount {
             margin: 0 0 0.65rem;
         }
