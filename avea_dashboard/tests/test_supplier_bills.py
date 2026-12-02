@@ -417,8 +417,9 @@ class TestAveaSupplierBills(TestPoSCommon):
         )
         self.assertTrue(credit.currency_id.is_zero(credit.amount_residual))
         self.assertTrue(credit.with_user(self.owner).avea_can_void_credit)
+        credit.invalidate_recordset(["avea_can_void_credit"])
         self.assertFalse(credit.with_user(self.manager).avea_can_void_credit)
-        self.assertFalse(bill.avea_can_void_credit)
+        self.assertFalse(bill.with_user(self.owner).avea_can_void_credit)
         with self.assertRaises(AccessError):
             credit.with_user(self.manager).action_avea_void_supplier_credit()
         credit.with_user(self.owner).action_avea_void_supplier_credit()
