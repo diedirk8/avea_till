@@ -115,6 +115,17 @@ class ResPartner(models.Model):
         return ids
 
     @api.model
+    def _avea_partner_phone_values(self, partner=None, phone=None, mobile=None):
+        values = []
+        if partner is not None:
+            values.append(partner.phone)
+            if "mobile" in partner._fields:
+                values.append(partner.mobile)
+        else:
+            values.extend((phone, mobile))
+        return values
+
+    @api.model
     def _avea_search_customers_with_same_contact(
         self, email=None, phone=None, mobile=None, exclude_ids=None
     ):
@@ -122,7 +133,7 @@ class ResPartner(models.Model):
         email_key = (email or "").strip().lower()
         min_phone = self._avea_min_duplicate_phone_digits()
         phone_keys = []
-        for value in (phone, mobile):
+        for value in self._avea_partner_phone_values(phone=phone, mobile=mobile):
             key = self._avea_normalize_duplicate_phone_key(value)
             if len(key) >= min_phone and key not in phone_keys:
                 phone_keys.append(key)
@@ -144,10 +155,13 @@ class ResPartner(models.Model):
             params["email_key"] = email_key
         if phone_keys:
             phone_expr = self._avea_sql_normalized_phone_expr("phone")
-            mobile_expr = self._avea_sql_normalized_phone_expr("mobile")
-            match_parts.append(
-                f"(({phone_expr}) IN %(phone_keys)s OR ({mobile_expr}) IN %(phone_keys)s)"
-            )
+            if "mobile" in self._fields:
+                mobile_expr = self._avea_sql_normalized_phone_expr("mobile")
+                match_parts.append(
+                    f"(({phone_expr}) IN %(phone_keys)s OR ({mobile_expr}) IN %(phone_keys)s)"
+                )
+            else:
+                match_parts.append(f"({phone_expr}) IN %(phone_keys)s")
             params["phone_keys"] = tuple(phone_keys)
         clauses.append("(" + " OR ".join(match_parts) + ")")
         self.env.cr.execute(
@@ -177,7 +191,7 @@ class ResPartner(models.Model):
         matches = self._avea_search_customers_with_same_contact(
             email=self.email,
             phone=self.phone,
-            mobile=self.mobile,
+            mobile=self.mobile if "mobile" in self._fields else None,
             exclude_ids=self._avea_contact_exclude_ids(),
         )
         if not matches:
@@ -185,7 +199,7 @@ class ResPartner(models.Model):
         email_key = (self.email or "").strip().lower()
         phone_keys = {
             self._avea_normalize_duplicate_phone_key(value)
-            for value in (self.phone, self.mobile)
+            for value in self._avea_partner_phone_values(partner=self)
             if self._avea_normalize_duplicate_phone_key(value)
         }
         min_phone = self._avea_min_duplicate_phone_digits()
@@ -196,7 +210,7 @@ class ResPartner(models.Model):
             lambda partner: any(
                 self._avea_normalize_duplicate_phone_key(value) in phone_keys
                 and len(self._avea_normalize_duplicate_phone_key(value)) >= min_phone
-                for value in (partner.phone, partner.mobile)
+                for value in self._avea_partner_phone_values(partner=partner)
             )
         )
         parts = []
@@ -228,14 +242,14 @@ class ResPartner(models.Model):
         )
         return " ".join(parts)
 
-    @api.depends("email", "phone", "mobile")
+    @api.depends("email", "phone")
     def _compute_avea_contact_duplicate_warning(self):
         for partner in self:
             partner.avea_contact_duplicate_warning = (
                 partner._avea_contact_duplicate_message()
             )
 
-    @api.onchange("email", "phone", "mobile")
+    @api.onchange("email", "phone")
     def _onchange_avea_contact_duplicates(self):
         message = self._avea_contact_duplicate_message()
         if not message:
