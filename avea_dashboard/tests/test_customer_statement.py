@@ -196,6 +196,7 @@ class TestAveaCustomerStatement(TestPoSCommon):
                 tuple([earned.id, redeemed.id]),
             ],
         )
+        (earned | redeemed).invalidate_recordset(["create_date"])
         statement = self._statement(date(2026, 9, 1), date(2026, 9, 30))
         self.assertAlmostEqual(statement.loyalty_points, 120.0, places=2)
         self.assertEqual(statement.loyalty_points_display, "120 pts")

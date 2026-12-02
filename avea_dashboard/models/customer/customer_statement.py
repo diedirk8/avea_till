@@ -461,20 +461,20 @@ class AveaCustomerStatement(models.TransientModel):
         cards = partner._avea_loyalty_cards()
         if not cards:
             return self.env["loyalty.history"]
-        start_dt = datetime.combine(start - timedelta(days=1), time.min)
-        end_dt = datetime.combine(end + timedelta(days=1), time.max)
-        return (
+        history = (
             self.env["loyalty.history"]
             .sudo()
             .search(
-                [
-                    ("card_id", "in", cards.ids),
-                    ("create_date", ">=", start_dt),
-                    ("create_date", "<=", end_dt),
-                ],
+                [("card_id", "in", cards.ids)],
                 order="create_date asc, id asc",
             )
         )
+        matching = self.env["loyalty.history"]
+        for entry in history:
+            entry_date = self._avea_local_date(entry.create_date)
+            if entry_date and start <= entry_date <= end:
+                matching |= entry
+        return matching
 
     def _avea_loyalty_statement_values(self, partner, start, end):
         points = partner.avea_loyalty_points if partner else 0.0
@@ -484,9 +484,6 @@ class AveaCustomerStatement(models.TransientModel):
         redeemed = 0.0
         sequence = 10
         for entry in history:
-            entry_date = self._avea_local_date(entry.create_date)
-            if not entry_date or entry_date < start or entry_date > end:
-                continue
             issued = entry.issued or 0.0
             used = entry.used or 0.0
             if not issued and not used:
@@ -496,7 +493,7 @@ class AveaCustomerStatement(models.TransientModel):
             lines.append(
                 {
                     "sequence": sequence,
-                    "date": entry_date,
+                    "date": self._avea_local_date(entry.create_date),
                     "description": entry.description or _("Loyalty"),
                     "earned": issued,
                     "redeemed": used,
