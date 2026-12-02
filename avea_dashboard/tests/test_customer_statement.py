@@ -213,6 +213,19 @@ class TestAveaCustomerStatement(TestPoSCommon):
         self.assertAlmostEqual(outside.loyalty_points, 120.0, places=2)
         self.assertFalse(outside.loyalty_line_ids)
         self.assertAlmostEqual(outside.loyalty_earned, 0.0, places=2)
+        statement.write(
+            {
+                "loyalty_points_display": False,
+                "loyalty_earned_display": False,
+                "loyalty_redeemed_display": False,
+            }
+        )
+        statement.loyalty_line_ids.unlink()
+        html, _report_type = self.env["ir.actions.report"]._render_qweb_html(
+            "avea_till.report_avea_customer_statement", statement.ids
+        )
+        self.assertIn(b"120 pts", html)
+        self.assertIn(b"Till sale 009901", html)
 
     def test_print_download_and_email_statement(self):
         invoice = self._create_customer_move("out_invoice", 80.0, "PDF-C", date(2026, 9, 2))

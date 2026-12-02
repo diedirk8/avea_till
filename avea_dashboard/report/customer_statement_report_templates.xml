@@ -34,19 +34,20 @@
                     <div t-field="doc.closing_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
                 </div>
             </div>
-            <t t-if="show_loyalty">
+            <t t-set="loyalty" t-value="doc._avea_loyalty_qweb_values() if show_loyalty and hasattr(doc, '_avea_loyalty_qweb_values') else None"/>
+            <t t-if="loyalty">
                 <div class="row mb-3">
                     <div class="col-4">
                         <strong>Loyalty points now</strong>
-                        <div t-out="doc.loyalty_points_display or '0 pts'"/>
+                        <div t-out="loyalty['points_display']"/>
                     </div>
                     <div class="col-4">
                         <strong>Earned this period</strong>
-                        <div t-out="doc.loyalty_earned_display or '0 pts'"/>
+                        <div t-out="loyalty['earned_display']"/>
                     </div>
                     <div class="col-4">
                         <strong>Redeemed this period</strong>
-                        <div t-out="doc.loyalty_redeemed_display or '0 pts'"/>
+                        <div t-out="loyalty['redeemed_display']"/>
                     </div>
                 </div>
             </t>
@@ -82,7 +83,7 @@
                     </tr>
                 </tbody>
             </table>
-            <t t-if="show_loyalty and doc.loyalty_line_ids">
+            <t t-if="loyalty and loyalty['lines']">
                 <h3 class="mt-4">Loyalty this period</h3>
                 <table class="table table-sm o_main_table">
                     <thead>
@@ -94,7 +95,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <tr t-foreach="doc.loyalty_line_ids" t-as="loyalty_line">
+                        <tr t-foreach="loyalty['lines']" t-as="loyalty_line">
                             <td>
                                 <span t-field="loyalty_line.date"/>
                             </td>

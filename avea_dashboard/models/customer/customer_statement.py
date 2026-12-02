@@ -231,6 +231,54 @@ class AveaCustomerStatement(models.TransientModel):
     def _avea_statement_report_xmlid(self):
         return "avea_till.action_report_avea_customer_statement"
 
+    def _avea_refresh_loyalty_values(self):
+        """Fill loyalty on statements opened before those fields existed."""
+        self.ensure_one()
+        if "loyalty_points_display" not in self._fields or not self.partner_id:
+            return
+        vals = self._avea_loyalty_statement_values(
+            self.partner_id, self.date_from, self.date_to
+        )
+        self.write(
+            {
+                "loyalty_points": vals["loyalty_points"],
+                "loyalty_points_display": vals["loyalty_points_display"],
+                "loyalty_earned": vals["loyalty_earned"],
+                "loyalty_earned_display": vals["loyalty_earned_display"],
+                "loyalty_redeemed": vals["loyalty_redeemed"],
+                "loyalty_redeemed_display": vals["loyalty_redeemed_display"],
+            }
+        )
+        if "loyalty_line_ids" not in self._fields:
+            return
+        self.loyalty_line_ids.unlink()
+        if vals["loyalty_lines"]:
+            self.env["avea.customer.statement.loyalty.line"].create(
+                [
+                    {**line, "statement_id": self.id}
+                    for line in vals["loyalty_lines"]
+                ]
+            )
+
+    def _avea_loyalty_qweb_values(self):
+        """PDF-safe loyalty values. Never raises if the field is missing."""
+        self.ensure_one()
+        empty_lines = self.env["avea.customer.statement.loyalty.line"]
+        if "loyalty_points_display" not in self._fields:
+            return {
+                "points_display": "0 pts",
+                "earned_display": "0 pts",
+                "redeemed_display": "0 pts",
+                "lines": empty_lines,
+            }
+        self._avea_refresh_loyalty_values()
+        return {
+            "points_display": self.loyalty_points_display or "0 pts",
+            "earned_display": self.loyalty_earned_display or "0 pts",
+            "redeemed_display": self.loyalty_redeemed_display or "0 pts",
+            "lines": self.loyalty_line_ids,
+        }
+
     def _avea_statement_dates(self, period, date_from=None, date_to=None):
         today = fields.Date.context_today(self)
         period = period or PERIOD_MTD
