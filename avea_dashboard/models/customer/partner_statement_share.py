@@ -66,7 +66,9 @@ class AveaPartnerStatementShare(models.AbstractModel):
 
     def action_print_statement(self):
         self._avea_ensure_statement_partner()
-        return self.env.ref(self._avea_statement_report_xmlid()).report_action(self)
+        return self.env.ref(self._avea_statement_report_xmlid()).report_action(
+            self, config=False
+        )
 
     def action_download_statement(self):
         self._avea_ensure_statement_partner()
