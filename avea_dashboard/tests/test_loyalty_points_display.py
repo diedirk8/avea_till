@@ -2,7 +2,10 @@
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
-from odoo.addons.avea_till.models.till.loyalty_display import format_loyalty_points_display
+from odoo.addons.avea_till.models.till.loyalty_display import (
+    format_loyalty_points_display,
+    format_loyalty_points_label,
+)
 
 
 @tagged("post_install", "-at_install", "avea_till")
@@ -19,6 +22,11 @@ class TestLoyaltyPointsDisplay(TransactionCase):
         self.assertEqual(format_loyalty_points_display(0), "0")
         self.assertEqual(format_loyalty_points_display(None), "0")
         self.assertEqual(format_loyalty_points_display("not-a-number"), "0")
+
+    def test_label_adds_pts_suffix(self):
+        self.assertEqual(format_loyalty_points_label(120), "120 pts")
+        self.assertEqual(format_loyalty_points_label(38.44488877001), "38.44 pts")
+        self.assertEqual(format_loyalty_points_label(0), "0 pts")
 
     def test_receipt_email_uses_native_card_formatter(self):
         program = self.env["loyalty.program"].create(

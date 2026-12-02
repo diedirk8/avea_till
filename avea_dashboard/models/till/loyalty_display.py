@@ -13,3 +13,8 @@ def format_loyalty_points_display(points):
     if rounded == int(rounded):
         return str(int(rounded))
     return f"{rounded:.2f}"
+
+
+def format_loyalty_points_label(points):
+    """Same number as POS, with a pts suffix."""
+    return f"{format_loyalty_points_display(points)} pts"

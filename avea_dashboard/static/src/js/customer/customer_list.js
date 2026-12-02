@@ -17,8 +17,9 @@ const BODY_PAGE_CLASS = "o_avea_customer_list_page";
 const STATUS_OPTIONS = [
     { value: "all", label: "All" },
     { value: "active", label: "Active" },
-    { value: "credit", label: "Store credit" },
-    { value: "with_sales", label: "With sales" },
+        { value: "credit", label: "Store credit" },
+        { value: "loyalty", label: "Loyalty" },
+        { value: "with_sales", label: "With sales" },
     {
         value: "follow_up",
         label: "Customers to follow up",
@@ -34,6 +35,7 @@ const SORT_OPTIONS = [
     { value: "newest", label: "Newest first" },
     { value: "oldest", label: "Oldest first" },
     { value: "credit_desc", label: "Store credit high–low" },
+    { value: "loyalty_desc", label: "Loyalty high–low" },
     { value: "sales_desc", label: "Total sales high–low" },
     { value: "last_visit_desc", label: "Last visit (recent first)" },
     { value: "days_away_desc", label: "Longest away first" },
@@ -45,6 +47,7 @@ const ORDER_BY_MAP = {
     newest: [{ name: "create_date", asc: false }],
     oldest: [{ name: "create_date", asc: true }],
     credit_desc: [{ name: "avea_credit_balance", asc: false }],
+    loyalty_desc: [{ name: "avea_loyalty_points", asc: false }],
     sales_desc: [{ name: "avea_pos_sales_total", asc: false }],
     last_visit_desc: [{ name: "avea_last_visit", asc: false }],
     days_away_desc: [{ name: "avea_days_since_visit", asc: false }],
@@ -187,6 +190,9 @@ export class AveaCustomerListController extends ListController {
                 break;
             case "credit":
                 domain.push(["avea_credit_balance", ">", 0]);
+                break;
+            case "loyalty":
+                domain.push(["avea_loyalty_points", ">", 0]);
                 break;
             case "with_sales":
                 domain.push(["avea_pos_order_count", ">", 0]);

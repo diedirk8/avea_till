@@ -81,6 +81,14 @@
         margin: 0 0 0.65rem;
         max-width: 40rem;
     }
+
+    .o_avea_customer_statement_loyalty_stats {
+        margin-top: 0.75rem;
+    }
+
+    .o_avea_customer_statement_loyalty .o_list_renderer {
+        max-height: 18rem;
+    }
 }
 
 @media (max-width: 767.98px) {

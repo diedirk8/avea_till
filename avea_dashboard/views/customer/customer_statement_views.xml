@@ -88,6 +88,20 @@
                                 <field name="closing_balance" nolabel="1" readonly="1" widget="monetary" class="o_avea_workspace_hero_stat_value"/>
                             </div>
                         </div>
+                        <div class="o_avea_workspace_hero_stats o_avea_customer_statement_loyalty_stats" invisible="not partner_id">
+                            <div class="o_avea_workspace_hero_stat">
+                                <span class="o_avea_workspace_hero_stat_label">Loyalty now</span>
+                                <field name="loyalty_points_display" nolabel="1" readonly="1" class="o_avea_workspace_hero_stat_value"/>
+                            </div>
+                            <div class="o_avea_workspace_hero_stat">
+                                <span class="o_avea_workspace_hero_stat_label">Earned</span>
+                                <field name="loyalty_earned_display" nolabel="1" readonly="1" class="o_avea_workspace_hero_stat_value"/>
+                            </div>
+                            <div class="o_avea_workspace_hero_stat">
+                                <span class="o_avea_workspace_hero_stat_label">Redeemed</span>
+                                <field name="loyalty_redeemed_display" nolabel="1" readonly="1" class="o_avea_workspace_hero_stat_value"/>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="o_avea_workspace_ledger_card o_avea_customer_statement_table_card" invisible="not partner_id">
@@ -118,6 +132,21 @@
                                 <field name="currency_id" column_invisible="True"/>
                                 <field name="move_id" column_invisible="True"/>
                                 <field name="pos_order_id" column_invisible="True"/>
+                            </list>
+                        </field>
+                    </div>
+
+                    <div class="o_avea_stock_product_panel o_avea_customer_statement_loyalty" invisible="not loyalty_line_ids">
+                        <h2 class="o_avea_workspace_section_title">Loyalty this period</h2>
+                        <p class="text-muted o_avea_customer_open_hint">
+                            Points earned or redeemed on till sales in this date range. Loyalty now is their current balance.
+                        </p>
+                        <field name="loyalty_line_ids" nolabel="1" readonly="1">
+                            <list create="false" edit="false" delete="false">
+                                <field name="date" string="Date"/>
+                                <field name="description" string="What happened"/>
+                                <field name="earned_display" string="Earned"/>
+                                <field name="redeemed_display" string="Redeemed"/>
                             </list>
                         </field>
                     </div>

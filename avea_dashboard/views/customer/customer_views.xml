@@ -14,6 +14,7 @@
                 <field name="country_id"/>
                 <separator/>
                 <filter string="Has store credit" name="avea_has_store_credit" domain="[('avea_credit_balance', '>', 0)]"/>
+                <filter string="Has loyalty points" name="avea_has_loyalty" domain="[('avea_loyalty_points', '>', 0)]"/>
                 <filter string="Customers with sales" name="avea_has_pos_sales" domain="[('avea_pos_order_count', '>', 0)]"/>
                 <filter
                     string="Customers to follow up"
@@ -103,6 +104,7 @@
                 <field name="city" optional="hide"/>
                 <field name="avea_credit_currency_id" column_invisible="True"/>
                 <field name="avea_credit_balance" string="Store credit" widget="monetary" options="{'currency_field': 'avea_credit_currency_id'}"/>
+                <field name="avea_loyalty_points" string="Loyalty" optional="show" digits="[16, 2]"/>
                 <field name="avea_pos_sales_currency_id" column_invisible="True"/>
                 <field
                     name="avea_pos_sales_total"
@@ -166,7 +168,7 @@
                                 <field name="name" nolabel="1" placeholder="Customer name" class="o_avea_customer_name_title"/>
                             </h1>
                             <p class="o_avea_workspace_section_subtitle">
-                                Contact, sales history, and store credit in one place.
+                                Contact, sales history, store credit, and loyalty in one place.
                             </p>
                         </div>
                         <div class="o_avea_customer_hero_actions">
@@ -314,6 +316,24 @@
                                 </list>
                             </field>
                         </div>
+
+                        <div class="o_avea_stock_product_panel" invisible="not id">
+                            <h2 class="o_avea_workspace_section_title">
+                                <i class="fa fa-star" title="Loyalty" aria-hidden="true"/>
+                                Loyalty
+                            </h2>
+                            <p class="text-muted o_avea_customer_open_hint">
+                                Points earned on till sales, and used when they redeem a loyalty reward.
+                            </p>
+                            <field name="avea_loyalty_history_ids" nolabel="1" readonly="1">
+                                <list create="false" edit="false" delete="false" default_order="id desc">
+                                    <field name="create_date" string="Date"/>
+                                    <field name="description" string="What happened"/>
+                                    <field name="issued" string="Earned"/>
+                                    <field name="used" string="Redeemed"/>
+                                </list>
+                            </field>
+                        </div>
                         </div>
 
                         <aside class="o_avea_customer_summary">
@@ -326,6 +346,10 @@
                                     <div class="o_avea_stock_product_summary_row">
                                         <span class="o_avea_stock_product_summary_label">Store credit</span>
                                         <field name="avea_credit_balance" nolabel="1" widget="monetary" readonly="1" options="{'currency_field': 'avea_credit_currency_id'}"/>
+                                    </div>
+                                    <div class="o_avea_stock_product_summary_row">
+                                        <span class="o_avea_stock_product_summary_label">Loyalty</span>
+                                        <field name="avea_loyalty_points_display" nolabel="1" readonly="1"/>
                                     </div>
                                     <div class="o_avea_stock_product_summary_row">
                                         <span class="o_avea_stock_product_summary_label">Last visit</span>

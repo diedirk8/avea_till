@@ -34,6 +34,22 @@
                     <div t-field="doc.closing_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
                 </div>
             </div>
+            <t t-if="show_loyalty">
+                <div class="row mb-3">
+                    <div class="col-4">
+                        <strong>Loyalty points now</strong>
+                        <div t-out="doc.loyalty_points_display or '0 pts'"/>
+                    </div>
+                    <div class="col-4">
+                        <strong>Earned this period</strong>
+                        <div t-out="doc.loyalty_earned_display or '0 pts'"/>
+                    </div>
+                    <div class="col-4">
+                        <strong>Redeemed this period</strong>
+                        <div t-out="doc.loyalty_redeemed_display or '0 pts'"/>
+                    </div>
+                </div>
+            </t>
             <table class="table table-sm o_main_table">
                 <thead>
                     <tr>
@@ -66,6 +82,29 @@
                     </tr>
                 </tbody>
             </table>
+            <t t-if="show_loyalty and doc.loyalty_line_ids">
+                <h3 class="mt-4">Loyalty this period</h3>
+                <table class="table table-sm o_main_table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>What happened</th>
+                            <th class="text-end">Earned</th>
+                            <th class="text-end">Redeemed</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="doc.loyalty_line_ids" t-as="loyalty_line">
+                            <td>
+                                <span t-field="loyalty_line.date"/>
+                            </td>
+                            <td t-out="loyalty_line.description or ''"/>
+                            <td class="text-end" t-out="loyalty_line.earned_display or ''"/>
+                            <td class="text-end" t-out="loyalty_line.redeemed_display or ''"/>
+                        </tr>
+                    </tbody>
+                </table>
+            </t>
             <t t-if="doc.open_line_ids">
                 <h3 class="mt-4">Still unpaid today</h3>
                 <table class="table table-sm o_main_table">
@@ -104,6 +143,7 @@
                 <t t-set="avea_report_title">Customer statement</t>
                 <t t-set="partner_heading">Customer</t>
                 <t t-set="sales_heading">Sales</t>
+                <t t-set="show_loyalty" t-value="True"/>
                 <t t-call="avea_till.report_avea_account_statement_document"/>
             </t>
         </t>
@@ -114,6 +154,7 @@
             <t t-foreach="docs" t-as="doc">
                 <t t-set="avea_report_title">Supplier statement</t>
                 <t t-set="partner_heading">Supplier</t>
+                <t t-set="show_loyalty" t-value="False"/>
                 <t t-call="avea_till.report_avea_account_statement_document"/>
             </t>
         </t>

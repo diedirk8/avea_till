@@ -29,6 +29,7 @@ access_avea_supplier_statement_open_line,access.avea.supplier.statement.open.lin
 access_avea_customer_statement,access.avea.customer.statement,model_avea_customer_statement,,1,1,1,1
 access_avea_customer_statement_line,access.avea.customer.statement.line,model_avea_customer_statement_line,,1,1,1,1
 access_avea_customer_statement_open_line,access.avea.customer.statement.open.line,model_avea_customer_statement_open_line,,1,1,1,1
+access_avea_customer_statement_loyalty_line,access.avea.customer.statement.loyalty.line,model_avea_customer_statement_loyalty_line,,1,1,1,1
 access_account_move_line_avea_manager,account.move.line.avea.manager,account.model_account_move_line,avea_till.group_avea_manager,1,0,0,0
 access_account_bank_statement_line_avea_manager,account.bank.statement.line.avea.manager,account.model_account_bank_statement_line,avea_till.group_avea_manager,1,0,0,0
 access_avea_accounting_reports_home,access.avea.accounting.reports.home,model_avea_accounting_reports_home,,1,1,1,1

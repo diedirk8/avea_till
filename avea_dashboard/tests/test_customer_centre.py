@@ -77,6 +77,43 @@ class TestAveaCustomerCentre(TestPoSCommon):
         )
         self.assertFalse(blank.avea_contact_duplicate_warning)
 
+    def test_loyalty_points_show_on_customer_centre(self):
+        partner = self.env["res.partner"].create(
+            {"name": "Loyalty Centre Customer", "customer_rank": 1}
+        )
+        self.assertEqual(partner.avea_loyalty_points, 0.0)
+        self.assertEqual(partner.avea_loyalty_points_display, "0 pts")
+        program = self.env["loyalty.program"].create(
+            {
+                "name": "Centre Loyalty",
+                "program_type": "loyalty",
+                "trigger": "auto",
+                "applies_on": "both",
+            }
+        )
+        card = self.env["loyalty.card"].create(
+            {
+                "program_id": program.id,
+                "partner_id": partner.id,
+                "points": 42.5,
+            }
+        )
+        self.env["loyalty.history"].create(
+            {
+                "card_id": card.id,
+                "description": "Till sale 001100",
+                "issued": 42.5,
+                "used": 0.0,
+            }
+        )
+        partner.invalidate_recordset(
+            ["avea_loyalty_points", "avea_loyalty_points_display", "avea_loyalty_history_ids"]
+        )
+        self.assertAlmostEqual(partner.avea_loyalty_points, 42.5, places=2)
+        self.assertEqual(partner.avea_loyalty_points_display, "42.50 pts")
+        self.assertTrue(partner.avea_loyalty_history_ids)
+        self.assertIn("001100", partner.avea_loyalty_history_ids[0].description)
+
     def test_sales_history_action_filters_partner(self):
         partner = self.env["res.partner"].create(
             {"name": "Sales History Customer", "customer_rank": 1}

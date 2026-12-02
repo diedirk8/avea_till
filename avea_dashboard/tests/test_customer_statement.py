@@ -157,6 +157,62 @@ class TestAveaCustomerStatement(TestPoSCommon):
         self.assertNotIn(this_move.id, move_ids)
         self.assertAlmostEqual(statement.invoice_total, 210.0, places=2)
 
+    def test_statement_shows_loyalty_balance_and_period_activity(self):
+        program = self.env["loyalty.program"].create(
+            {
+                "name": "Statement Loyalty",
+                "program_type": "loyalty",
+                "trigger": "auto",
+                "applies_on": "both",
+            }
+        )
+        card = self.env["loyalty.card"].create(
+            {
+                "program_id": program.id,
+                "partner_id": self.partner.id,
+                "points": 120.0,
+            }
+        )
+        earned = self.env["loyalty.history"].create(
+            {
+                "card_id": card.id,
+                "description": "Till sale 009901",
+                "issued": 15.0,
+                "used": 0.0,
+            }
+        )
+        redeemed = self.env["loyalty.history"].create(
+            {
+                "card_id": card.id,
+                "description": "Used loyalty on 009902",
+                "issued": 0.0,
+                "used": 10.0,
+            }
+        )
+        self.env.cr.execute(
+            "UPDATE loyalty_history SET create_date = %s WHERE id IN %s",
+            [
+                datetime(2026, 9, 8, 10, 0, 0),
+                tuple([earned.id, redeemed.id]),
+            ],
+        )
+        statement = self._statement(date(2026, 9, 1), date(2026, 9, 30))
+        self.assertAlmostEqual(statement.loyalty_points, 120.0, places=2)
+        self.assertEqual(statement.loyalty_points_display, "120 pts")
+        self.assertAlmostEqual(statement.loyalty_earned, 15.0, places=2)
+        self.assertAlmostEqual(statement.loyalty_redeemed, 10.0, places=2)
+        self.assertEqual(len(statement.loyalty_line_ids), 2)
+        html, _report_type = self.env["ir.actions.report"]._render_qweb_html(
+            "avea_till.report_avea_customer_statement", statement.ids
+        )
+        self.assertIn(b"Loyalty points now", html)
+        self.assertIn(b"120 pts", html)
+        self.assertIn(b"Till sale 009901", html)
+        outside = self._statement(date(2026, 8, 1), date(2026, 8, 31))
+        self.assertAlmostEqual(outside.loyalty_points, 120.0, places=2)
+        self.assertFalse(outside.loyalty_line_ids)
+        self.assertAlmostEqual(outside.loyalty_earned, 0.0, places=2)
+
     def test_print_download_and_email_statement(self):
         invoice = self._create_customer_move("out_invoice", 80.0, "PDF-C", date(2026, 9, 2))
         statement = self._statement(date(2026, 9, 1), date(2026, 9, 30))

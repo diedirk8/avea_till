@@ -4,6 +4,10 @@ from datetime import datetime, time, timedelta
 from odoo import _, api, fields, models
 from odoo.tools.misc import format_date
 
+from odoo.addons.avea_till.models.till.loyalty_display import (
+    format_loyalty_points_label,
+)
+
 from odoo.addons.avea_till.models.till.reporting_period import (
     PERIOD_CUSTOM,
     PERIOD_LAST_30,
@@ -107,6 +111,35 @@ class AveaCustomerStatementOpenLine(models.TransientModel):
         ).get_formview_action()
 
 
+class AveaCustomerStatementLoyaltyLine(models.TransientModel):
+    _name = "avea.customer.statement.loyalty.line"
+    _description = "Customer statement loyalty activity"
+    _order = "sequence, date, id"
+
+    statement_id = fields.Many2one(
+        "avea.customer.statement",
+        required=True,
+        ondelete="cascade",
+    )
+    sequence = fields.Integer(default=10)
+    date = fields.Date(string="Date")
+    description = fields.Char(string="What happened")
+    earned = fields.Float(string="Earned", digits=(16, 2))
+    redeemed = fields.Float(string="Redeemed", digits=(16, 2))
+    earned_display = fields.Char(compute="_compute_loyalty_line_display")
+    redeemed_display = fields.Char(compute="_compute_loyalty_line_display")
+
+    @api.depends("earned", "redeemed")
+    def _compute_loyalty_line_display(self):
+        for line in self:
+            line.earned_display = (
+                format_loyalty_points_label(line.earned) if line.earned else ""
+            )
+            line.redeemed_display = (
+                format_loyalty_points_label(line.redeemed) if line.redeemed else ""
+            )
+
+
 class AveaCustomerStatement(models.TransientModel):
     _name = "avea.customer.statement"
     _description = "Customer statement"
@@ -165,6 +198,33 @@ class AveaCustomerStatement(models.TransientModel):
         "avea.customer.statement.open.line",
         "statement_id",
         string="Still unpaid",
+        readonly=True,
+    )
+    loyalty_points = fields.Float(
+        string="Loyalty points",
+        digits=(16, 2),
+        readonly=True,
+    )
+    loyalty_points_display = fields.Char(
+        string="Loyalty",
+        readonly=True,
+    )
+    loyalty_earned = fields.Float(
+        string="Loyalty earned",
+        digits=(16, 2),
+        readonly=True,
+    )
+    loyalty_earned_display = fields.Char(readonly=True)
+    loyalty_redeemed = fields.Float(
+        string="Loyalty redeemed",
+        digits=(16, 2),
+        readonly=True,
+    )
+    loyalty_redeemed_display = fields.Char(readonly=True)
+    loyalty_line_ids = fields.One2many(
+        "avea.customer.statement.loyalty.line",
+        "statement_id",
+        string="Loyalty activity",
         readonly=True,
     )
 
@@ -395,6 +455,64 @@ class AveaCustomerStatement(models.TransientModel):
         events.sort(key=lambda event: event["sort_key"])
         return events
 
+    def _avea_loyalty_history_in_period(self, partner, start, end):
+        if not partner:
+            return self.env["loyalty.history"]
+        cards = partner._avea_loyalty_cards()
+        if not cards:
+            return self.env["loyalty.history"]
+        start_dt = datetime.combine(start - timedelta(days=1), time.min)
+        end_dt = datetime.combine(end + timedelta(days=1), time.max)
+        return (
+            self.env["loyalty.history"]
+            .sudo()
+            .search(
+                [
+                    ("card_id", "in", cards.ids),
+                    ("create_date", ">=", start_dt),
+                    ("create_date", "<=", end_dt),
+                ],
+                order="create_date asc, id asc",
+            )
+        )
+
+    def _avea_loyalty_statement_values(self, partner, start, end):
+        points = partner.avea_loyalty_points if partner else 0.0
+        history = self._avea_loyalty_history_in_period(partner, start, end)
+        lines = []
+        earned = 0.0
+        redeemed = 0.0
+        sequence = 10
+        for entry in history:
+            entry_date = self._avea_local_date(entry.create_date)
+            if not entry_date or entry_date < start or entry_date > end:
+                continue
+            issued = entry.issued or 0.0
+            used = entry.used or 0.0
+            if not issued and not used:
+                continue
+            earned += issued
+            redeemed += used
+            lines.append(
+                {
+                    "sequence": sequence,
+                    "date": entry_date,
+                    "description": entry.description or _("Loyalty"),
+                    "earned": issued,
+                    "redeemed": used,
+                }
+            )
+            sequence += 1
+        return {
+            "loyalty_points": points,
+            "loyalty_points_display": format_loyalty_points_label(points),
+            "loyalty_earned": earned,
+            "loyalty_earned_display": format_loyalty_points_label(earned),
+            "loyalty_redeemed": redeemed,
+            "loyalty_redeemed_display": format_loyalty_points_label(redeemed),
+            "loyalty_lines": lines,
+        }
+
     @api.model
     def action_open(self, partner=None, period=PERIOD_MTD, date_from=None, date_to=None):
         period, start, end = self._avea_statement_dates(period, date_from, date_to)
@@ -406,6 +524,7 @@ class AveaCustomerStatement(models.TransientModel):
         closing = 0.0
         line_vals = []
         open_vals = []
+        loyalty_vals = self._avea_loyalty_statement_values(partner, start, end)
         if partner:
             opening = self._avea_receivable_balance_before(partner, start)
             opening += self._avea_pos_balance_before(partner, start)
@@ -483,6 +602,12 @@ class AveaCustomerStatement(models.TransientModel):
                 "payment_total": payment_total,
                 "closing_balance": closing,
                 "movement": closing - opening,
+                "loyalty_points": loyalty_vals["loyalty_points"],
+                "loyalty_points_display": loyalty_vals["loyalty_points_display"],
+                "loyalty_earned": loyalty_vals["loyalty_earned"],
+                "loyalty_earned_display": loyalty_vals["loyalty_earned_display"],
+                "loyalty_redeemed": loyalty_vals["loyalty_redeemed"],
+                "loyalty_redeemed_display": loyalty_vals["loyalty_redeemed_display"],
             }
         )
         if line_vals:
@@ -492,6 +617,13 @@ class AveaCustomerStatement(models.TransientModel):
         if open_vals:
             self.env["avea.customer.statement.open.line"].create(
                 [{**vals, "statement_id": statement.id} for vals in open_vals]
+            )
+        if loyalty_vals["loyalty_lines"]:
+            self.env["avea.customer.statement.loyalty.line"].create(
+                [
+                    {**vals, "statement_id": statement.id}
+                    for vals in loyalty_vals["loyalty_lines"]
+                ]
             )
         return {
             "type": "ir.actions.act_window",
