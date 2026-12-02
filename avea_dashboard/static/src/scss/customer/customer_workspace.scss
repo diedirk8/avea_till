@@ -301,43 +301,8 @@
     }
 }
 
-.o_list_view.o_avea_customer_list {
-    .o_list_table tbody tr.o_avea_duplicate_row {
-        td {
-            background-color: inherit !important;
-        }
-
-        &.o_avea_duplicate_row_0 {
-            background-color: #fff1e6;
-        }
-
-        &.o_avea_duplicate_row_1 {
-            background-color: #e8f1fa;
-        }
-
-        &.o_avea_duplicate_row_2 {
-            background-color: #eaf6ee;
-        }
-
-        &.o_avea_duplicate_row_3 {
-            background-color: #f5eaf6;
-        }
-
-        &.o_avea_duplicate_row_4 {
-            background-color: #fbf3d8;
-        }
-
-        &.o_avea_duplicate_row_start td:first-child {
-            box-shadow: inset 4px 0 0 var(--avea-brand, #c45c26);
-        }
-
-        &:hover,
-        &.o_data_row_selected,
-        &.o_data_row_selected:hover {
-            filter: brightness(0.97);
-        }
-    }
-
+.o_list_view.o_avea_customer_list,
+.o_list_view.o_avea_duplicate_review {
     .o_data_cell[name="avea_duplicate_match"] .o_field_widget {
         color: var(--o-gray-700, #495057);
         font-size: 0.8125rem;
@@ -345,6 +310,81 @@
         overflow: visible !important;
         white-space: normal !important;
         word-break: break-word;
+    }
+}
+
+// Paint the cells, not the row. Bootstrap table-striped uses an inset
+// box-shadow overlay on td, so a tr background never shows.
+@mixin o_avea_duplicate_tone($fill) {
+    background-color: $fill !important;
+    --bs-table-bg: #{$fill};
+    --bs-table-bg-type: #{$fill};
+    --bs-table-accent-bg: #{$fill};
+    --bs-table-bg-state: #{$fill};
+    --bs-table-hover-bg: #{$fill};
+    --bs-table-striped-bg: #{$fill};
+    box-shadow: none !important;
+}
+
+.o_list_view.o_avea_customer_list,
+.o_list_view.o_avea_duplicate_review {
+    .o_list_table tbody tr.o_avea_duplicate_row_0 > td,
+    .o_list_table tbody tr.o_avea_duplicate_row_0 > th,
+    .o_list_table tbody .o_avea_duplicate_cell_0 {
+        @include o_avea_duplicate_tone(#ffd4b0);
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_1 > td,
+    .o_list_table tbody tr.o_avea_duplicate_row_1 > th,
+    .o_list_table tbody .o_avea_duplicate_cell_1 {
+        @include o_avea_duplicate_tone(#c5ddf5);
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_2 > td,
+    .o_list_table tbody tr.o_avea_duplicate_row_2 > th,
+    .o_list_table tbody .o_avea_duplicate_cell_2 {
+        @include o_avea_duplicate_tone(#cfe9d4);
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_3 > td,
+    .o_list_table tbody tr.o_avea_duplicate_row_3 > th,
+    .o_list_table tbody .o_avea_duplicate_cell_3 {
+        @include o_avea_duplicate_tone(#e6d0ef);
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_4 > td,
+    .o_list_table tbody tr.o_avea_duplicate_row_4 > th,
+    .o_list_table tbody .o_avea_duplicate_cell_4 {
+        @include o_avea_duplicate_tone(#f6e29a);
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_0 > td:first-child {
+        box-shadow: inset 5px 0 0 #c45c26 !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_1 > td:first-child {
+        box-shadow: inset 5px 0 0 #2f6fad !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_2 > td:first-child {
+        box-shadow: inset 5px 0 0 #2f7a4a !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_3 > td:first-child {
+        box-shadow: inset 5px 0 0 #7a3f8f !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_4 > td:first-child {
+        box-shadow: inset 5px 0 0 #a07a12 !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row_end > td {
+        border-bottom: 4px solid #fff !important;
+    }
+
+    .o_list_table tbody tr.o_avea_duplicate_row:hover > td,
+    .o_list_table tbody tr.o_avea_duplicate_row.o_data_row_selected > td {
+        filter: brightness(0.97);
     }
 }
 

@@ -348,20 +348,53 @@ export class AveaCustomerListController extends ListController {
 }
 
 export class AveaCustomerListRenderer extends ListRenderer {
+    _duplicateRowMeta(record) {
+        const key =
+            record?.data?.avea_duplicate_group_key ||
+            record?.data?.avea_duplicate_match;
+        if (!key) {
+            return null;
+        }
+        const records = this.props.list?.records || [];
+        const index = records.indexOf(record);
+        const prevKey =
+            index > 0 ? records[index - 1]?.data?.avea_duplicate_group_key || "" : "";
+        const nextKey =
+            index >= 0 && index < records.length - 1
+                ? records[index + 1]?.data?.avea_duplicate_group_key || ""
+                : "";
+        const tone = Number(record.data.avea_duplicate_group_tone) || 0;
+        return {
+            tone: ((tone % 5) + 5) % 5,
+            start: prevKey !== key,
+            end: nextKey !== key,
+        };
+    }
+
     getRowClass(record) {
         const base = super.getRowClass(record) || "";
-        if (!this.props.list?.context?.avea_duplicate_review) {
+        const meta = this._duplicateRowMeta(record);
+        if (!meta) {
             return base;
         }
-        const tone = record.data.avea_duplicate_group_tone || 0;
-        const key = record.data.avea_duplicate_group_key || "";
-        const records = this.props.list.records;
-        const index = records.indexOf(record);
-        const prev = index > 0 ? records[index - 1] : null;
-        const start = !prev || (prev.data.avea_duplicate_group_key || "") !== key;
-        return `${base} o_avea_duplicate_row o_avea_duplicate_row_${tone}${
-            start ? " o_avea_duplicate_row_start" : ""
-        }`.trim();
+        return [
+            base,
+            "o_avea_duplicate_row",
+            `o_avea_duplicate_row_${meta.tone}`,
+            meta.start ? "o_avea_duplicate_row_start" : "",
+            meta.end ? "o_avea_duplicate_row_end" : "",
+        ]
+            .filter(Boolean)
+            .join(" ");
+    }
+
+    getCellClass(column, record) {
+        const base = super.getCellClass(column, record);
+        const meta = this._duplicateRowMeta(record);
+        if (!meta) {
+            return base;
+        }
+        return `${base} o_avea_duplicate_cell o_avea_duplicate_cell_${meta.tone}`.trim();
     }
 }
 
