@@ -24,4 +24,13 @@
         sequence="1"
     />
 
+    <menuitem
+        id="menu_avea_customer_statement"
+        name="Statement"
+        parent="menu_avea_customers_hub"
+        action="action_avea_customer_statement"
+        groups="avea_till.group_avea_manager"
+        sequence="2"
+    />
+
 </odoo>

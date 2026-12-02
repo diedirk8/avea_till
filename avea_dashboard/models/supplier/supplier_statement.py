@@ -105,7 +105,16 @@ class AveaSupplierStatementOpenLine(models.TransientModel):
 class AveaSupplierStatement(models.TransientModel):
     _name = "avea.supplier.statement"
     _description = "Supplier statement"
-    _inherit = ["avea.reporting.workspace.mixin"]
+    _inherit = ["avea.reporting.workspace.mixin", "avea.partner.statement.share"]
+
+    def _avea_statement_report_xmlid(self):
+        return "avea_till.action_report_avea_supplier_statement"
+
+    def _avea_statement_missing_partner_error(self):
+        return _("Choose a supplier first.")
+
+    def _avea_statement_missing_email_error(self):
+        return _("This supplier has no email address. Download or print the statement instead.")
 
     partner_id = fields.Many2one(
         "res.partner",

@@ -36,6 +36,7 @@ MANAGER_EXTRA_MENUS = {
     "avea_till.menu_avea_pos_quote",
     "avea_till.menu_avea_customers_hub",
     "avea_till.menu_avea_customer_centre",
+    "avea_till.menu_avea_customer_statement",
     "avea_till.menu_avea_customer_credit",
     "avea_till.menu_avea_suppliers_hub",
     "avea_till.menu_avea_supplier_centre",

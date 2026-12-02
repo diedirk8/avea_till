@@ -103,9 +103,10 @@ class TestAveaNav(TestPoSCommon):
 
         customers = next(s for s in nav["sections"] if s["id"] == "customers")
         self.assertEqual(customers["items"][0]["label"], "Customers")
-        store_credit = customers["items"][1]
+        self.assertEqual(customers["items"][1]["label"], "Statement")
+        store_credit = customers["items"][2]
         self.assertEqual(store_credit["label"], "Store Credit")
-        self.assertEqual(len(customers["items"]), 2)
+        self.assertEqual(len(customers["items"]), 3)
         self.assertEqual(
             [item["label"] for item in store_credit["items"]],
             [

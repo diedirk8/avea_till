@@ -49,6 +49,27 @@
                                 <button name="action_apply" type="object" string="Apply" class="btn-primary o_avea_custom_period_apply"/>
                             </div>
                         </div>
+                        <div class="o_avea_customer_hero_actions o_avea_statement_hero_actions" invisible="not partner_id">
+                            <button
+                                string="Download"
+                                name="action_download_statement"
+                                type="object"
+                                class="btn btn-secondary"
+                            />
+                            <button
+                                string="Print"
+                                name="action_print_statement"
+                                type="object"
+                                class="btn btn-secondary"
+                            />
+                            <button
+                                string="Email"
+                                name="action_email_statement"
+                                type="object"
+                                class="btn btn-primary"
+                                confirm="Email this statement to the supplier?"
+                            />
+                        </div>
                         <div class="o_avea_workspace_hero_stats" invisible="not partner_id">
                             <div class="o_avea_workspace_hero_stat">
                                 <span class="o_avea_workspace_hero_stat_label">Opening</span>

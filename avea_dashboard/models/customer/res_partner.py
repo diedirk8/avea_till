@@ -403,6 +403,13 @@ class ResPartner(models.Model):
         )
         return action
 
+    def action_avea_open_customer_statement(self):
+        self.ensure_one()
+        return self.env["avea.customer.statement"].action_open(
+            partner=self,
+            period="mtd",
+        )
+
     def get_formview_id(self, access_uid=None):
         user = self.env.user
         if access_uid:

@@ -26,8 +26,19 @@
     }
 }
 
-.o_form_view.o_avea_workspace--supplier-statement {
-    .o_avea_supplier_statement_filters {
+.o_form_view.o_avea_workspace--supplier-statement,
+.o_form_view.o_avea_workspace--customer-statement {
+    .o_avea_statement_hero_actions {
+        align-items: flex-start;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: flex-end;
+        margin: 0.35rem 0 0.75rem;
+    }
+
+    .o_avea_supplier_statement_filters,
+    .o_avea_customer_statement_filters {
         align-items: flex-end;
         display: flex;
         flex-wrap: wrap;
@@ -36,17 +47,20 @@
         max-width: 36rem;
     }
 
-    .o_avea_supplier_statement_supplier {
+    .o_avea_supplier_statement_supplier,
+    .o_avea_customer_statement_customer {
         flex: 1 1 16rem;
         min-width: 0;
     }
 
-    .o_avea_supplier_statement_table_card .o_list_renderer {
+    .o_avea_supplier_statement_table_card .o_list_renderer,
+    .o_avea_customer_statement_table_card .o_list_renderer {
         max-height: 36rem;
         overflow: auto;
     }
 
-    .o_avea_supplier_statement_lines .o_list_table {
+    .o_avea_supplier_statement_lines .o_list_table,
+    .o_avea_customer_statement_lines .o_list_table {
         td[name="debit"],
         td[name="credit"],
         td[name="balance"],
@@ -58,14 +72,22 @@
         }
     }
 
-    .o_avea_supplier_statement_open .o_list_renderer {
+    .o_avea_supplier_statement_open .o_list_renderer,
+    .o_avea_customer_statement_open .o_list_renderer {
         max-height: 18rem;
+    }
+
+    .o_avea_customer_open_hint {
+        margin: 0 0 0.65rem;
+        max-width: 40rem;
     }
 }
 
 @media (max-width: 767.98px) {
-    .o_form_view.o_avea_workspace--supplier-statement {
-        .o_avea_supplier_statement_lines .o_list_table {
+    .o_form_view.o_avea_workspace--supplier-statement,
+    .o_form_view.o_avea_workspace--customer-statement {
+        .o_avea_supplier_statement_lines .o_list_table,
+        .o_avea_customer_statement_lines .o_list_table {
             table-layout: auto;
             width: 100%;
 

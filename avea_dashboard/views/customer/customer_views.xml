@@ -168,6 +168,13 @@
                                 invisible="not id"
                             />
                             <button
+                                string="Statement"
+                                name="action_avea_open_customer_statement"
+                                type="object"
+                                class="btn btn-secondary"
+                                invisible="not id"
+                            />
+                            <button
                                 string="Credit dashboard"
                                 name="action_avea_open_credit_dashboard"
                                 type="object"
