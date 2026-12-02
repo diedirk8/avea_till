@@ -81,6 +81,10 @@ class ResPartner(models.Model):
     avea_duplicate_group_tone = fields.Integer(
         compute="_compute_avea_duplicate_match",
     )
+    avea_contact_duplicate_warning = fields.Char(
+        string="Existing customer warning",
+        compute="_compute_avea_contact_duplicate_warning",
+    )
 
     @api.model
     def _avea_min_duplicate_phone_digits(self):
@@ -92,6 +96,156 @@ class ResPartner(models.Model):
         if len(digits) >= 11 and digits.startswith("27"):
             return "0" + digits[2:]
         return digits
+
+    @api.model
+    def _avea_sql_normalized_phone_expr(self, column="phone"):
+        """SQL that turns a partner phone into the same key as Python normalize."""
+        digits = f"regexp_replace(coalesce({column}, ''), '[^0-9]+', '', 'g')"
+        return (
+            f"CASE WHEN length({digits}) >= 11 AND left({digits}, 2) = '27' "
+            f"THEN '0' || substr({digits}, 3) ELSE {digits} END"
+        )
+
+    def _avea_contact_exclude_ids(self):
+        ids = []
+        for partner in self:
+            origin = partner._origin
+            if origin:
+                ids.extend(origin.ids)
+        return ids
+
+    @api.model
+    def _avea_search_customers_with_same_contact(
+        self, email=None, phone=None, mobile=None, exclude_ids=None
+    ):
+        """Active customers who already use this email or phone (SA +27/0)."""
+        email_key = (email or "").strip().lower()
+        min_phone = self._avea_min_duplicate_phone_digits()
+        phone_keys = []
+        for value in (phone, mobile):
+            key = self._avea_normalize_duplicate_phone_key(value)
+            if len(key) >= min_phone and key not in phone_keys:
+                phone_keys.append(key)
+        if not email_key and not phone_keys:
+            return self.browse()
+        clauses = [
+            "customer_rank > 0",
+            "active = true",
+            "parent_id IS NULL",
+        ]
+        params = {}
+        exclude_ids = [partner_id for partner_id in (exclude_ids or []) if partner_id]
+        if exclude_ids:
+            clauses.append("id NOT IN %(exclude)s")
+            params["exclude"] = tuple(exclude_ids)
+        match_parts = []
+        if email_key:
+            match_parts.append("lower(trim(coalesce(email, ''))) = %(email_key)s")
+            params["email_key"] = email_key
+        if phone_keys:
+            phone_expr = self._avea_sql_normalized_phone_expr("phone")
+            mobile_expr = self._avea_sql_normalized_phone_expr("mobile")
+            match_parts.append(
+                f"(({phone_expr}) IN %(phone_keys)s OR ({mobile_expr}) IN %(phone_keys)s)"
+            )
+            params["phone_keys"] = tuple(phone_keys)
+        clauses.append("(" + " OR ".join(match_parts) + ")")
+        self.env.cr.execute(
+            "SELECT id FROM res_partner WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY name, id LIMIT 8",
+            params,
+        )
+        return self.browse([row[0] for row in self.env.cr.fetchall()])
+
+    @api.model
+    def _avea_format_duplicate_partner_names(self, partners):
+        names = partners.mapped("display_name")[:3]
+        extra = len(partners) - len(names)
+        if extra:
+            names.append(_("and %s more", extra))
+        if not names:
+            return ""
+        if len(names) == 1:
+            return names[0]
+        if len(names) == 2:
+            return _("%s and %s", names[0], names[1])
+        return _("%s, and %s", ", ".join(names[:-1]), names[-1])
+
+    def _avea_contact_duplicate_message(self):
+        self.ensure_one()
+        matches = self._avea_search_customers_with_same_contact(
+            email=self.email,
+            phone=self.phone,
+            mobile=self.mobile,
+            exclude_ids=self._avea_contact_exclude_ids(),
+        )
+        if not matches:
+            return False
+        email_key = (self.email or "").strip().lower()
+        phone_keys = {
+            self._avea_normalize_duplicate_phone_key(value)
+            for value in (self.phone, self.mobile)
+            if self._avea_normalize_duplicate_phone_key(value)
+        }
+        min_phone = self._avea_min_duplicate_phone_digits()
+        email_matches = matches.filtered(
+            lambda partner: email_key and (partner.email or "").strip().lower() == email_key
+        )
+        phone_matches = matches.filtered(
+            lambda partner: any(
+                self._avea_normalize_duplicate_phone_key(value) in phone_keys
+                and len(self._avea_normalize_duplicate_phone_key(value)) >= min_phone
+                for value in (partner.phone, partner.mobile)
+            )
+        )
+        parts = []
+        if email_matches:
+            parts.append(
+                _(
+                    "Email already used by %s.",
+                    self._avea_format_duplicate_partner_names(email_matches),
+                )
+            )
+        if phone_matches:
+            parts.append(
+                _(
+                    "Phone already used by %s.",
+                    self._avea_format_duplicate_partner_names(phone_matches),
+                )
+            )
+        if not parts:
+            parts.append(
+                _(
+                    "This contact already exists: %s.",
+                    self._avea_format_duplicate_partner_names(matches),
+                )
+            )
+        parts.append(
+            _(
+                "Open that customer instead of creating another, unless this is a different person."
+            )
+        )
+        return " ".join(parts)
+
+    @api.depends("email", "phone", "mobile")
+    def _compute_avea_contact_duplicate_warning(self):
+        for partner in self:
+            partner.avea_contact_duplicate_warning = (
+                partner._avea_contact_duplicate_message()
+            )
+
+    @api.onchange("email", "phone", "mobile")
+    def _onchange_avea_contact_duplicates(self):
+        message = self._avea_contact_duplicate_message()
+        if not message:
+            return
+        return {
+            "warning": {
+                "title": _("This customer may already exist"),
+                "message": message,
+            }
+        }
 
     @api.depends("email", "phone", "active", "customer_rank", "parent_id")
     def _compute_avea_duplicate_match(self):

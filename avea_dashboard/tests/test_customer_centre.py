@@ -30,6 +30,53 @@ class TestAveaCustomerCentre(TestPoSCommon):
         )
         self.assertGreater(partner.customer_rank, 0)
 
+    def test_new_customer_warns_on_existing_email(self):
+        existing = self.env["res.partner"].create(
+            {
+                "name": "Amy HOLLOWAY",
+                "customer_rank": 1,
+                "email": "amy.shared@example.com",
+            }
+        )
+        newbie = self.env["res.partner"].new(
+            {
+                "name": "Amy Labuschagne",
+                "customer_rank": 1,
+                "email": "amy.shared@example.com",
+            }
+        )
+        self.assertIn(existing.name, newbie.avea_contact_duplicate_warning)
+        self.assertIn("Email already used", newbie.avea_contact_duplicate_warning)
+        warning = newbie._onchange_avea_contact_duplicates()
+        self.assertEqual(
+            warning["warning"]["title"],
+            "This customer may already exist",
+        )
+        existing.invalidate_recordset(["avea_contact_duplicate_warning"])
+        self.assertFalse(existing.avea_contact_duplicate_warning)
+
+    def test_new_customer_warns_on_sa_phone_variant(self):
+        existing = self.env["res.partner"].create(
+            {
+                "name": "Amy HOLLOWAY",
+                "customer_rank": 1,
+                "phone": "+27 65 821 8808",
+            }
+        )
+        newbie = self.env["res.partner"].new(
+            {
+                "name": "Amy Labuschagne",
+                "customer_rank": 1,
+                "phone": "065 821 8808",
+            }
+        )
+        self.assertIn(existing.name, newbie.avea_contact_duplicate_warning)
+        self.assertIn("Phone already used", newbie.avea_contact_duplicate_warning)
+        blank = self.env["res.partner"].new(
+            {"name": "Unique Shopper", "customer_rank": 1}
+        )
+        self.assertFalse(blank.avea_contact_duplicate_warning)
+
     def test_sales_history_action_filters_partner(self):
         partner = self.env["res.partner"].create(
             {"name": "Sales History Customer", "customer_rank": 1}

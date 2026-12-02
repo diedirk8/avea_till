@@ -157,6 +157,7 @@
                     <field name="customer_rank" invisible="1"/>
                     <field name="avea_credit_currency_id" invisible="1"/>
                     <field name="currency_id" invisible="1"/>
+                    <field name="avea_contact_duplicate_warning" invisible="1"/>
 
                     <div class="o_avea_workspace_hero">
                         <div class="o_avea_workspace_hero_intro">
@@ -221,6 +222,13 @@
                             />
                             <button string="Save" special="save" class="btn btn-primary" data-hotkey="s"/>
                         </div>
+                    </div>
+                    <div
+                        class="alert alert-warning o_avea_contact_duplicate_alert"
+                        role="alert"
+                        invisible="not avea_contact_duplicate_warning"
+                    >
+                        <field name="avea_contact_duplicate_warning" nolabel="1" readonly="1"/>
                     </div>
 
                     <div class="o_avea_customer_workspace">
