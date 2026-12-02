@@ -294,10 +294,7 @@ class AveaStockMixin(models.AbstractModel):
             self._avea_apply_statement_line_to_bill(
                 statement_line, bill, payable, currency, pay_amount
             )
-        partner.with_company(company).invalidate_recordset(
-            ["avea_supplier_credit_available", "avea_supplier_payable"]
-        )
-        partner.with_company(company)._compute_avea_supplier_stats()
+        self._avea_refresh_supplier_stats(partner, company)
         return statement_line
 
     def _avea_apply_statement_line_to_bill(
@@ -495,11 +492,20 @@ class AveaStockMixin(models.AbstractModel):
             (bill_lines | credit_line).sudo().reconcile()
             bill.invalidate_recordset(["amount_residual"])
         applied = company.currency_id.round(amount_before - bill.amount_residual)
-        partner.with_company(company).invalidate_recordset(
+        self._avea_refresh_supplier_stats(partner, company)
+        return applied
+
+    @api.model
+    def _avea_refresh_supplier_stats(self, partner, company):
+        """Recompute and store We owe / Their credit after a payment or credit apply."""
+        if not partner:
+            return
+        recs = partner.with_company(company)
+        for name in ("avea_supplier_credit_available", "avea_supplier_payable"):
+            recs.env.add_to_compute(recs._fields[name], recs)
+        recs.flush_recordset(
             ["avea_supplier_credit_available", "avea_supplier_payable"]
         )
-        partner.with_company(company)._compute_avea_supplier_stats()
-        return applied
 
     @api.model
     def _avea_partner_store_credit_balance(self, partner):

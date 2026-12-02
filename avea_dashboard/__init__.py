@@ -25,11 +25,16 @@ def _avea_recompute_supplier_credit_stats(env):
     )
     if not partners:
         return
+    field_names = [
+        "avea_supplier_credit_available",
+        "avea_supplier_payable",
+        "avea_supplier_spend_total",
+    ]
     for company in env["res.company"].search([]):
-        partners.with_company(company)._compute_avea_supplier_stats()
-    partners.flush_recordset(
-        ["avea_supplier_credit_available", "avea_supplier_payable"]
-    )
+        recs = partners.with_company(company)
+        for name in field_names:
+            recs.env.add_to_compute(recs._fields[name], recs)
+        recs.flush_recordset(field_names)
 
 
 def _avea_credit_assign_default_groups(env):
