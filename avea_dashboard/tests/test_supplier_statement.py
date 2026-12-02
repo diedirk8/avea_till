@@ -179,7 +179,7 @@ class TestAveaSupplierStatement(TestPoSCommon):
         self.assertAlmostEqual(
             self.partner.avea_supplier_credit_available, surplus, places=2
         )
-        statement = self._statement(date(2026, 10, 1), date(2026, 10, 31))
+        statement = self._statement("2026-10-01", "2026-10-31")
         leftover = statement.open_line_ids.filtered(
             lambda line: line.description == "Credit on account"
         )

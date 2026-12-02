@@ -13,24 +13,23 @@ def post_init_hook(env):
     _avea_correct_payment_assign_default_groups(env)
     env["res.users"]._avea_assign_default_roles()
     env["avea.sales.platform"].search([])._avea_apply_pos_integration()
-    leftover_partners = (
-        env["account.move.line"]
-        .sudo()
-        .search(
-            [
-                ("parent_state", "=", "posted"),
-                ("reconciled", "=", False),
-                ("debit", ">", 0),
-                ("account_id.account_type", "=", "liability_payable"),
-                ("move_id.move_type", "not in", ("in_invoice", "in_receipt")),
-                ("display_type", "not in", ("line_section", "line_note")),
-                ("partner_id.supplier_rank", ">", 0),
-            ]
-        )
-        .mapped("partner_id")
+    _avea_recompute_supplier_credit_stats(env)
+
+
+def _avea_recompute_supplier_credit_stats(env):
+    """Refresh stored supplier credit after leftover overpayments land on AP."""
+    partners = (
+        env["res.partner"]
+        .with_context(active_test=False)
+        .search([("supplier_rank", ">", 0)])
     )
-    if leftover_partners:
-        leftover_partners._compute_avea_supplier_stats()
+    if not partners:
+        return
+    for company in env["res.company"].search([]):
+        partners.with_company(company)._compute_avea_supplier_stats()
+    partners.flush_recordset(
+        ["avea_supplier_credit_available", "avea_supplier_payable"]
+    )
 
 
 def _avea_credit_assign_default_groups(env):

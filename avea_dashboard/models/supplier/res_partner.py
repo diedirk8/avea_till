@@ -89,31 +89,12 @@ class ResPartnerSupplierCentre(models.Model):
                 partner_id = partner.id if isinstance(partner, models.Model) else partner
                 spend[partner_id] = total or 0.0
                 payable[partner_id] = residual or 0.0
-            credit_groups = self.env["account.move.line"].sudo()._read_group(
-                domain=[
-                    ("partner_id", "in", partner_ids),
-                    ("company_id", "=", self.env.company.id),
-                    ("parent_state", "=", "posted"),
-                    ("reconciled", "=", False),
-                    ("debit", ">", 0),
-                    ("account_id.account_type", "=", "liability_payable"),
-                    (
-                        "move_id.move_type",
-                        "not in",
-                        ("in_invoice", "in_receipt"),
-                    ),
-                    (
-                        "display_type",
-                        "not in",
-                        ("line_section", "line_note"),
-                    ),
-                ],
-                groupby=["partner_id"],
-                aggregates=["amount_residual:sum"],
-            )
-            for partner, residual in credit_groups:
-                partner_id = partner.id if isinstance(partner, models.Model) else partner
-                credit[partner_id] = abs(residual or 0.0)
+            mixin = self.env["avea.stock.mixin"]
+            company = self.env.company
+            for partner in self.filtered("id"):
+                credit[partner.id] = mixin._avea_supplier_credit_available(
+                    partner, company
+                )
         for partner in self:
             partner.avea_supplier_currency_id = (
                 partner.company_id.currency_id or currency

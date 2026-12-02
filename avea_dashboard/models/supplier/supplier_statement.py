@@ -188,8 +188,8 @@ class AveaSupplierStatement(models.TransientModel):
         elif period != PERIOD_CUSTOM:
             period = normalize_period_key(period) or PERIOD_MTD
         if period == PERIOD_CUSTOM:
-            start = date_from or today.replace(day=1)
-            end = date_to or today
+            start = fields.Date.to_date(date_from) or today.replace(day=1)
+            end = fields.Date.to_date(date_to) or today
             if start > end:
                 start, end = end, start
             return period, start, end
