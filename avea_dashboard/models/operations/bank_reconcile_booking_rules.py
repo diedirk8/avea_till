@@ -322,6 +322,31 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
         return False
 
     @classmethod
+    def _avea_extract_payer_name(cls, description):
+        """Customer name on an incoming EFT (FNB App Payment From, Magtape Credit)."""
+        text = (description or "").strip()
+        if not text:
+            return False
+        match = re.search(
+            r"(?i)(?:fnb\s+app\s+payment\s+from|internet\s+pmt\s+from|"
+            r"payment\s+from|received\s+from|credit\s+from)\s+(.+)$",
+            text,
+        )
+        if match:
+            return match.group(1).strip() or False
+        match = re.search(
+            r"(?i)magtape\s+credit(?:\s+(?:absa|fnb|standard|nedbank|"
+            r"capitec|investec)(?:\s+bank)?)\s+(.+)$",
+            text,
+        )
+        if match:
+            name = match.group(1).strip()
+            if "possettle" in name.lower() or "yoco" in name.lower():
+                return False
+            return name or False
+        return False
+
+    @classmethod
     def payee_alias_key(cls, text):
         """Fingerprint a bank payee label (Aquarium Depot, Akwa, …)."""
         cleaned = re.sub(r"[^a-z0-9]+", " ", (text or "").lower())

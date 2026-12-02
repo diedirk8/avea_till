@@ -21,6 +21,11 @@ _BOOK_MATCH_GRACE_DAYS = 45
 _MATCH_NEAR_TOLERANCE = 0.05
 # User-confirmed Match may write off up to a rand (Akwa 62c stays manual).
 _MATCH_MANUAL_NEAR_TOLERANCE = 1.00
+# Customer EFT / Mr D: bank date vs till sale or session close.
+_POS_EFT_GRACE_DAYS = 7
+# Mr D (and similar) keep a commission. Only when the bank names the platform.
+_PLATFORM_COMMISSION_MIN = 0.05
+_PLATFORM_COMMISSION_MAX = 0.20
 _NAME_STOPWORDS = {
     "internet",
     "pmt",
@@ -1492,6 +1497,324 @@ class AveaBankReconciliation(models.Model):
                     ]
             if vals:
                 line.write(vals)
+        self._avea_match_and_book_pos_receipts()
+
+    def _avea_eft_payment_methods(self):
+        methods = self.env["pos.payment.method"].sudo().search([])
+        return methods.filtered(
+            lambda method: (
+                hasattr(method, "_avea_tender_kind")
+                and method._avea_tender_kind() == "eft"
+            )
+            or "eft" in (method.name or "").lower()
+            or "transfer" in (method.name or "").lower()
+        )
+
+    def _avea_pos_outstanding_account(self):
+        self.ensure_one()
+        for method in self._avea_eft_payment_methods():
+            if method.outstanding_account_id:
+                return method.outstanding_account_id
+        methods = self.env["pos.payment.method"].sudo().search([])
+        accounts = methods.mapped("outstanding_account_id").filtered(lambda acc: acc)
+        if accounts:
+            return accounts[0]
+        return self.env["account.account"].sudo().search(
+            [
+                ("company_ids", "in", self.company_id.id),
+                ("name", "ilike", "Outstanding Receipts"),
+            ],
+            limit=1,
+        )
+
+    def _avea_open_pos_eft_receipts(self):
+        """Till EFT still sitting on outstanding receipts, waiting for the bank."""
+        self.ensure_one()
+        outstanding = self._avea_pos_outstanding_account()
+        if not outstanding:
+            return []
+        currency = self.currency_id or self.env.company.currency_id
+        start = (self.date_from or fields.Date.context_today(self)) - timedelta(
+            days=_POS_EFT_GRACE_DAYS
+        )
+        end = (self.date_to or fields.Date.context_today(self)) + timedelta(
+            days=_POS_EFT_GRACE_DAYS
+        )
+        moves = self.env["account.move"].sudo().search(
+            [
+                ("company_id", "=", self.company_id.id),
+                ("state", "=", "posted"),
+                ("ref", "ilike", "Combine EFT POS"),
+                ("date", ">=", start),
+                ("date", "<=", end),
+            ]
+        )
+        methods = self._avea_eft_payment_methods()
+        payments = self.env["pos.payment"].sudo()
+        if methods:
+            start_dt = datetime.combine(start, datetime.min.time())
+            end_dt = datetime.combine(end, datetime.min.time()) + timedelta(days=1)
+            payments = self.env["pos.payment"].sudo().search(
+                [
+                    ("payment_method_id", "in", methods.ids),
+                    ("amount", ">", 0),
+                    ("payment_date", ">=", start_dt),
+                    ("payment_date", "<", end_dt),
+                ]
+            )
+        payments_by_session = {}
+        for payment in payments:
+            session = payment.pos_order_id.session_id
+            payments_by_session.setdefault(session, self.env["pos.payment"].sudo())
+            payments_by_session[session] |= payment
+        platforms = self.env["avea.sales.platform"].sudo().search(
+            [("company_id", "=", self.company_id.id)]
+        )
+        platform_by_partner = {
+            platform.partner_id.commercial_partner_id.id: platform
+            for platform in platforms
+            if platform.partner_id
+        }
+        receipts = []
+        used_moves = self.env["account.move"]
+        for session, session_payments in payments_by_session.items():
+            session_name = session.name or ""
+            move = moves.filtered(
+                lambda candidate, name=session_name: name
+                and name.lower() in (candidate.ref or "").lower()
+            )[:1]
+            if not move:
+                move = self.env["account.move"].sudo().search(
+                    [
+                        ("company_id", "=", self.company_id.id),
+                        ("state", "=", "posted"),
+                        ("ref", "ilike", "Combine EFT POS"),
+                        ("ref", "ilike", session_name),
+                    ],
+                    limit=1,
+                )
+            residual = self._avea_move_outstanding_residual(move, outstanding)
+            if move and currency.is_zero(residual):
+                continue
+            for payment in session_payments:
+                order = payment.pos_order_id
+                partner = order.partner_id.commercial_partner_id
+                pay_date = fields.Date.to_date(payment.payment_date) or (
+                    move.date if move else False
+                )
+                receipts.append(
+                    {
+                        "amount": payment.amount,
+                        "date": pay_date,
+                        "label": _("Till EFT — %s") % (order.name or session_name),
+                        "move": move,
+                        "partner": partner,
+                        "payment": payment,
+                        "platform": platform_by_partner.get(partner.id)
+                        if partner
+                        else False,
+                    }
+                )
+            used_moves |= move
+        for move in moves - used_moves:
+            residual = self._avea_move_outstanding_residual(move, outstanding)
+            if currency.is_zero(residual):
+                continue
+            receipts.append(
+                {
+                    "amount": residual,
+                    "date": move.date,
+                    "label": _("Till EFT — %s") % (move.ref or move.name),
+                    "move": move,
+                    "partner": self.env["res.partner"],
+                    "payment": self.env["pos.payment"],
+                    "platform": False,
+                }
+            )
+        return receipts
+
+    def _avea_move_outstanding_residual(self, move, outstanding):
+        if not move or not outstanding:
+            return 0.0
+        return sum(
+            line.amount_residual
+            for line in move.line_ids
+            if line.account_id == outstanding
+        )
+
+    def _avea_platform_for_bank_line(self, line):
+        blob = " ".join(
+            filter(None, [line.description or "", line.reference or ""])
+        ).lower()
+        if not blob:
+            return self.env["avea.sales.platform"]
+        for platform in self.env["avea.sales.platform"].sudo().search(
+            [("company_id", "=", self.company_id.id)]
+        ):
+            name = (platform.name or "").strip().lower()
+            if len(name) >= 3 and name in blob:
+                return platform
+            compact = name.replace(" ", "")
+            if len(compact) >= 3 and compact in blob.replace(" ", ""):
+                return platform
+        return self.env["avea.sales.platform"]
+
+    def _avea_payer_matches_receipt(self, line, receipt):
+        payer = AveaBankReconcileBookingRules._avea_extract_payer_name(
+            line.description
+        ) or AveaBankReconcileBookingRules._avea_extract_payer_name(line.reference)
+        partner = receipt.get("partner")
+        if not payer or not partner:
+            return False
+        line_tokens = set(line._avea_name_tokens(payer))
+        partner_tokens = set(
+            line._avea_name_tokens(partner.display_name or partner.name or "")
+        )
+        return bool(line_tokens and (line_tokens & partner_tokens))
+
+    def _avea_book_pos_receipt(self, line, receipts, label):
+        outstanding = self._avea_pos_outstanding_account()
+        if not outstanding:
+            return False
+        source_move = next(
+            (row["move"] for row in receipts if row.get("move")),
+            self.env["account.move"],
+        )
+        partner = next(
+            (row["partner"] for row in receipts if row.get("partner")),
+            self.env["res.partner"],
+        )
+        apply = self.env["avea.bank.reconcile.apply"].create(
+            {
+                "reconcile_line_id": line.id,
+                "mode": "settlement",
+                "settlement_gross": line.amount,
+            }
+        )
+        try:
+            statement_line = apply._avea_apply_outstanding_receipt(
+                outstanding,
+                label,
+                partner=partner,
+                source_move=source_move,
+            )
+        except UserError:
+            return False
+        line._avea_after_booked(statement_line, hint=label)
+        return True
+
+    def _avea_match_and_book_pos_receipts(self):
+        self.ensure_one()
+        if self.state != "in_progress":
+            return
+        outstanding = self._avea_pos_outstanding_account()
+        if not outstanding:
+            return
+        currency = self.currency_id or self.env.company.currency_id
+        lines = self.line_ids.filtered(
+            lambda line: line.match_state not in ("matched", "imported", "skipped")
+            and not line.match_locked
+            and not line.is_card_settlement
+            and currency.compare_amounts(line.amount or 0.0, 0.0) > 0
+        )
+        if not lines:
+            return
+        receipts = self._avea_open_pos_eft_receipts()
+        if not receipts:
+            return
+        used = set()
+
+        def _available():
+            return [
+                row
+                for index, row in enumerate(receipts)
+                if index not in used
+                and (
+                    not row.get("move")
+                    or not currency.is_zero(
+                        self._avea_move_outstanding_residual(row["move"], outstanding)
+                    )
+                )
+            ]
+
+        for line in lines:
+            platform = self._avea_platform_for_bank_line(line)
+            if not platform:
+                continue
+            group = [
+                row
+                for row in _available()
+                if row.get("platform") and row["platform"] == platform
+            ]
+            if not group:
+                continue
+            gross = currency.round(sum(row["amount"] for row in group))
+            if currency.compare_amounts(gross, line.amount) == 0:
+                label = _("Till EFT — %(platform)s (%(count)s sales)", platform=platform.name, count=len(group))
+                if self._avea_book_pos_receipt(line, group, label):
+                    used.update(receipts.index(row) for row in group)
+                continue
+            if currency.compare_amounts(gross, line.amount) > 0 and gross:
+                rate = (gross - line.amount) / gross
+                if _PLATFORM_COMMISSION_MIN <= rate <= _PLATFORM_COMMISSION_MAX:
+                    apply = self.env["avea.bank.reconcile.apply"].create(
+                        {
+                            "reconcile_line_id": line.id,
+                            "mode": "settlement",
+                            "settlement_gross": gross,
+                            "settlement_capital": 0.0,
+                        }
+                    )
+                    fee_account = apply._avea_fee_account(self.company_id)
+                    if fee_account:
+                        apply.fee_account_id = fee_account.id
+                    try:
+                        statement_line = apply._avea_apply_settlement()
+                    except UserError:
+                        continue
+                    hint = _(
+                        "Till EFT — %(platform)s after commission",
+                        platform=platform.name,
+                    )
+                    line._avea_after_booked(statement_line, hint=hint)
+                    used.update(receipts.index(row) for row in group)
+
+        for line in lines:
+            if line.match_state in ("matched", "imported"):
+                continue
+            dated = []
+            for index, row in enumerate(receipts):
+                if index in used:
+                    continue
+                if not line._avea_amounts_equal(row["amount"]):
+                    continue
+                row_date = row.get("date")
+                if row_date and abs((row_date - line.bank_date).days) > _POS_EFT_GRACE_DAYS:
+                    continue
+                dated.append((index, row))
+            if not dated:
+                continue
+            if len(dated) > 1:
+                named = [
+                    item
+                    for item in dated
+                    if self._avea_payer_matches_receipt(line, item[1])
+                ]
+                if len(named) == 1:
+                    dated = named
+            if len(dated) == 1:
+                index, row = dated[0]
+                if self._avea_book_pos_receipt(line, [row], row["label"]):
+                    used.add(index)
+            else:
+                line.write(
+                    {
+                        "match_confidence": _MATCH_SUGGEST,
+                        "match_hint": _(
+                            "Till EFT — several sales of this amount. Match the right one."
+                        ),
+                    }
+                )
 
     def _avea_find_orphan_book_lines(self):
         self.ensure_one()
@@ -1688,6 +2011,9 @@ class AveaBankReconcileLine(models.Model):
     has_supplier_payment_counterpart = fields.Boolean(
         compute="_compute_work_hint",
     )
+    has_pos_receipt_counterpart = fields.Boolean(
+        compute="_compute_work_hint",
+    )
     booking_suggestion = fields.Char(
         string="Suggested booking",
         compute="_compute_booking_suggestion",
@@ -1731,6 +2057,7 @@ class AveaBankReconcileLine(models.Model):
         "candidate_statement_line_ids",
         "reconciliation_id.date_to",
         "reconciliation_id.journal_id",
+        "match_hint",
     )
     def _compute_work_hint(self):
         self = self.with_context(
@@ -1739,6 +2066,7 @@ class AveaBankReconcileLine(models.Model):
         )
         pool_by_recon = {}
         used_by_recon = {}
+        receipts_by_recon = {}
         for line in self:
             done = line.match_state in ("matched", "imported", "skipped")
             counterpart = False
@@ -1755,6 +2083,21 @@ class AveaBankReconcileLine(models.Model):
                     pool_by_recon[rec.id], used_by_recon[rec.id]
                 )
             line.has_supplier_payment_counterpart = bool(counterpart)
+            pos_receipt = False
+            currency = line.currency_id or line.env.company.currency_id
+            if (
+                not done
+                and line.reconciliation_id
+                and currency.compare_amounts(line.amount or 0.0, 0.0) > 0
+                and not line.is_card_settlement
+            ):
+                rec = line.reconciliation_id
+                if rec.id not in receipts_by_recon:
+                    receipts_by_recon[rec.id] = rec._avea_open_pos_eft_receipts()
+                pos_receipt = bool(
+                    line._avea_pos_receipt_candidates(receipts_by_recon[rec.id])
+                )
+            line.has_pos_receipt_counterpart = bool(pos_receipt)
             if line.match_state == "matched":
                 line.work_hint = line.book_match_summary or _("Matched")
             elif line.match_state == "possible":
@@ -1769,6 +2112,10 @@ class AveaBankReconcileLine(models.Model):
                 )
             elif counterpart:
                 line.work_hint = _("Match to the supplier payment/invoice")
+            elif pos_receipt:
+                line.work_hint = line.match_hint or _(
+                    "Till EFT — this is the payment for a POS sale"
+                )
             elif line.booking_suggestion:
                 line.work_hint = line.booking_suggestion
             else:
@@ -2027,6 +2374,14 @@ class AveaBankReconcileLine(models.Model):
             partner_name = (candidate.partner_id.display_name or "").lower()
             if payee.lower() in partner_name or partner_name in payee.lower():
                 return True, _("name")
+        payer = AveaBankReconcileBookingRules._avea_extract_payer_name(self.description)
+        if payer and candidate.partner_id:
+            payer_tokens = set(self._avea_name_tokens(payer))
+            partner_tokens = set(
+                self._avea_name_tokens(candidate.partner_id.display_name or "")
+            )
+            if payer_tokens and (payer_tokens & partner_tokens):
+                return True, _("name")
         return False, ""
 
     def _avea_score_candidate(self, candidate):
@@ -2069,6 +2424,31 @@ class AveaBankReconcileLine(models.Model):
                     hints.append(_("description"))
                     break
         return score, ", ".join(hints)
+
+    def _avea_pos_receipt_candidates(self, receipts=None):
+        self.ensure_one()
+        if self.match_state in ("matched", "imported", "skipped"):
+            return []
+        currency = self.currency_id or self.env.company.currency_id
+        if currency.compare_amounts(self.amount or 0.0, 0.0) <= 0:
+            return []
+        if receipts is None:
+            if not self.reconciliation_id:
+                return []
+            receipts = self.reconciliation_id._avea_open_pos_eft_receipts()
+        matches = []
+        for row in receipts:
+            if not self._avea_amounts_equal(row["amount"]):
+                continue
+            row_date = row.get("date")
+            if (
+                row_date
+                and self.bank_date
+                and abs((row_date - self.bank_date).days) > _POS_EFT_GRACE_DAYS
+            ):
+                continue
+            matches.append(row)
+        return matches
 
     def _avea_supplier_payment_counterpart(self, pool=None, used=None):
         """Existing supplier payment that this bank debit should link to."""
@@ -2278,6 +2658,14 @@ class AveaBankReconcileLine(models.Model):
                 _(
                     "This bank line already has a supplier payment in Avea. "
                     "Use Match to link it — recording an expense would pay it twice."
+                )
+            )
+        if self.has_pos_receipt_counterpart:
+            raise UserError(
+                _(
+                    "This is the bank landing of a till EFT. Use Match so it "
+                    "clears the sale — recording it as income would count the "
+                    "sale twice."
                 )
             )
         action = self.import_action

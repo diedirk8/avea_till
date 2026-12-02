@@ -1510,3 +1510,266 @@ Date,Amount,Fee amount,Fee VAT amount,Capital Repayment,State
         self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual))
         self.assertAlmostEqual(arrears.amount_residual, 3691.60, places=2)
         self.assertAlmostEqual(line.statement_line_id.amount, -8000.0, places=2)
+
+    def test_extract_payer_name_from_fnb_and_magtape(self):
+        extract = AveaBankReconcileBookingRules._avea_extract_payer_name
+        self.assertEqual(extract("FNB App Payment From Meelwurms"), "Meelwurms")
+        self.assertEqual(
+            extract("FNB App Payment From Meelwurms Knerts"), "Meelwurms Knerts"
+        )
+        self.assertEqual(
+            extract("Magtape Credit ABSA Bank Nishaat Cassim"), "Nishaat Cassim"
+        )
+        self.assertFalse(extract("FNB App Payment To Jozibugs/Feeder Co"))
+        self.assertFalse(
+            extract("Magtape Credit Capitec 0107Possettle 260630")
+        )
+
+    def _outstanding_and_receivable(self):
+        Account = self.env["account.account"].sudo()
+        company = self.env.company
+        methods = self.env["pos.payment.method"].sudo().search([])
+        outstanding = methods.mapped("outstanding_account_id").filtered(lambda acc: acc)[:1]
+        if not outstanding:
+            outstanding = Account.search(
+                [
+                    ("company_ids", "in", company.id),
+                    ("name", "ilike", "Outstanding Receipts"),
+                ],
+                limit=1,
+            )
+        if not outstanding:
+            outstanding = Account.search(
+                [
+                    ("company_ids", "in", company.id),
+                    ("account_type", "=", "asset_current"),
+                    ("reconcile", "=", True),
+                ],
+                limit=1,
+            )
+        receivable = Account.search(
+            [
+                ("company_ids", "in", company.id),
+                ("account_type", "=", "asset_receivable"),
+            ],
+            limit=1,
+        )
+        return outstanding, receivable
+
+    def _combine_eft_journal(self, bank_journal):
+        general = self.env["account.journal"].search(
+            [
+                ("type", "in", ("general", "cash")),
+                ("company_id", "=", self.env.company.id),
+            ],
+            limit=1,
+        )
+        return general or bank_journal
+
+    def _combine_eft_move(self, journal, amount, date, ref):
+        outstanding, receivable = self._outstanding_and_receivable()
+        if not outstanding or not receivable:
+            return self.env["account.move"]
+        move = (
+            self.env["account.move"]
+            .sudo()
+            .create(
+                {
+                    "journal_id": self._combine_eft_journal(journal).id,
+                    "date": date,
+                    "ref": ref,
+                    "line_ids": [
+                        Command.create(
+                            {
+                                "name": ref,
+                                "account_id": outstanding.id,
+                                "debit": amount,
+                                "credit": 0.0,
+                            }
+                        ),
+                        Command.create(
+                            {
+                                "name": ref,
+                                "account_id": receivable.id,
+                                "debit": 0.0,
+                                "credit": amount,
+                            }
+                        ),
+                    ],
+                }
+            )
+        )
+        move.action_post()
+        return move
+
+    def test_customer_eft_auto_matches_till_sale(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        outstanding, receivable = self._outstanding_and_receivable()
+        if not outstanding or not receivable:
+            return
+        methods = self.env["pos.payment.method"].sudo().search([], limit=1)
+        if methods and not methods.outstanding_account_id:
+            methods.outstanding_account_id = outstanding.id
+        move = self._combine_eft_move(
+            journal,
+            156.73,
+            "2024-11-03",
+            "Combine EFT POS payments from Pets Empire Till 1/TESTEFT1",
+        )
+        if not move:
+            return
+        reconciliation = self.env["avea.bank.reconciliation"].create(
+            {
+                "journal_id": journal.id,
+                "state": "in_progress",
+                "date_from": "2024-11-01",
+                "date_to": "2024-11-30",
+            }
+        )
+        line = self.env["avea.bank.reconcile.line"].create(
+            {
+                "reconciliation_id": reconciliation.id,
+                "bank_date": "2024-11-02",
+                "description": "FNB App Payment From Meelwurms",
+                "amount": 156.73,
+            }
+        )
+        reconciliation._avea_match_lines()
+        line.invalidate_recordset()
+        self.assertEqual(line.match_state, "matched")
+        self.assertTrue(line.statement_line_id)
+        self.assertIn("Till EFT", line.match_hint or line.work_hint or "")
+        residual = sum(
+            aml.amount_residual
+            for aml in move.line_ids
+            if aml.account_id == outstanding
+        )
+        self.assertAlmostEqual(residual, 0.0, places=2)
+
+    def test_customer_eft_does_not_record_income_when_till_sale_exists(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        outstanding, receivable = self._outstanding_and_receivable()
+        if not outstanding or not receivable:
+            return
+        methods = self.env["pos.payment.method"].sudo().search([], limit=1)
+        if methods and not methods.outstanding_account_id:
+            methods.outstanding_account_id = outstanding.id
+        move = self._combine_eft_move(
+            journal,
+            356.81,
+            "2024-11-03",
+            "Combine EFT POS payments from Pets Empire Till 1/TESTEFT2",
+        )
+        if not move:
+            return
+        reconciliation = self.env["avea.bank.reconciliation"].create(
+            {
+                "journal_id": journal.id,
+                "state": "in_progress",
+                "date_from": "2024-11-01",
+                "date_to": "2024-11-30",
+            }
+        )
+        line = self.env["avea.bank.reconcile.line"].create(
+            {
+                "reconciliation_id": reconciliation.id,
+                "bank_date": "2024-11-03",
+                "description": "FNB App Payment From Meelwurms Knerts",
+                "amount": 356.81,
+            }
+        )
+        line.invalidate_recordset()
+        self.assertTrue(line.has_pos_receipt_counterpart)
+        self.assertIn("Till EFT", line.work_hint or "")
+        with self.assertRaises(UserError):
+            line.action_open_booking_wizard()
+        self.assertTrue(move)
+
+    def test_platform_named_deposit_matches_sum_of_till_efts(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        outstanding, receivable = self._outstanding_and_receivable()
+        if not outstanding or not receivable:
+            return
+        methods = self.env["pos.payment.method"].sudo().search([], limit=1)
+        if methods and not methods.outstanding_account_id:
+            methods.outstanding_account_id = outstanding.id
+        platform = self.env["avea.sales.platform"].sudo().search(
+            [("name", "=", "Mr D")], limit=1
+        )
+        if not platform:
+            platform = self.env["avea.sales.platform"].sudo().search(
+                [("company_id", "=", self.env.company.id)], limit=1
+            )
+        if not platform:
+            return
+        partner = platform.partner_id
+        move1 = self._combine_eft_move(
+            journal,
+            220.11,
+            "2024-11-09",
+            "Combine EFT POS payments from Pets Empire Till 1/TESTPLAT1",
+        )
+        move2 = self._combine_eft_move(
+            journal,
+            169.22,
+            "2024-11-20",
+            "Combine EFT POS payments from Pets Empire Till 1/TESTPLAT2",
+        )
+        if not move1 or not move2:
+            return
+        reconciliation = self.env["avea.bank.reconciliation"].create(
+            {
+                "journal_id": journal.id,
+                "state": "in_progress",
+                "date_from": "2024-11-01",
+                "date_to": "2024-11-30",
+            }
+        )
+        line = self.env["avea.bank.reconcile.line"].create(
+            {
+                "reconciliation_id": reconciliation.id,
+                "bank_date": "2024-11-21",
+                "description": "FNB App Payment From %s" % platform.name,
+                "amount": 389.33,
+            }
+        )
+        self.assertEqual(
+            reconciliation._avea_platform_for_bank_line(line), platform
+        )
+        empty_payment = self.env["pos.payment"]
+        receipts = [
+            {
+                "amount": 220.11,
+                "date": move1.date,
+                "label": "Till EFT — platform 1",
+                "move": move1,
+                "partner": partner,
+                "payment": empty_payment,
+                "platform": platform,
+            },
+            {
+                "amount": 169.22,
+                "date": move2.date,
+                "label": "Till EFT — platform 2",
+                "move": move2,
+                "partner": partner,
+                "payment": empty_payment,
+                "platform": platform,
+            },
+        ]
+        original = type(reconciliation)._avea_open_pos_eft_receipts
+        type(reconciliation)._avea_open_pos_eft_receipts = lambda _self: receipts
+        try:
+            reconciliation._avea_match_and_book_pos_receipts()
+        finally:
+            type(reconciliation)._avea_open_pos_eft_receipts = original
+        line.invalidate_recordset()
+        self.assertEqual(line.match_state, "matched")
+        self.assertTrue(line.statement_line_id)
+        self.assertIn("Till EFT", line.match_hint or "")

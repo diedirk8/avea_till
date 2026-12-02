@@ -861,6 +861,45 @@ class AveaBankReconcileApply(models.TransientModel):
         move.action_post()
         return statement_line
 
+    def _avea_apply_outstanding_receipt(
+        self, outstanding, payment_ref, partner=None, source_move=None
+    ):
+        """Bank in, outstanding receipts out — the till EFT already recorded the sale."""
+        self.ensure_one()
+        line = self.reconcile_line_id
+        currency = self.currency_id
+        net = line.amount
+        if currency.compare_amounts(net, 0.0) <= 0:
+            raise UserError(_("A till EFT on the statement is money in."))
+        if not outstanding:
+            raise UserError(
+                _("The EFT payment method needs an outstanding receipts account.")
+            )
+        partner = partner or self.env["res.partner"]
+        statement_line = self._avea_create_statement_line(
+            amount=net,
+            payment_ref=(payment_ref or line.description or _("Till EFT"))[:255],
+            counterpart=outstanding,
+            partner=partner,
+        )
+        if source_move:
+            debit = source_move.line_ids.filtered(
+                lambda aml: aml.account_id == outstanding
+                and aml.debit
+                and not currency.is_zero(aml.amount_residual)
+            )
+            credit = statement_line.move_id.line_ids.filtered(
+                lambda aml: aml.account_id == outstanding and aml.credit
+            )
+            if debit and credit:
+                try:
+                    (debit[:1] | credit).reconcile()
+                except UserError:
+                    # Outstanding may not be marked reconcilable yet; the
+                    # bank line is still booked against it.
+                    pass
+        return statement_line
+
     def _avea_apply_split(self):
         self.ensure_one()
         line = self.reconcile_line_id
