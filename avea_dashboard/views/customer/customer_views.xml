@@ -76,6 +76,15 @@
                     title="Open customer"
                     class="btn-link"
                 />
+                <field
+                    name="avea_duplicate_match"
+                    string="Match"
+                    optional="show"
+                    class="o_avea_customer_wrap_cell"
+                    column_invisible="not context.get('avea_duplicate_review')"
+                />
+                <field name="avea_duplicate_group_key" column_invisible="True"/>
+                <field name="avea_duplicate_group_tone" column_invisible="True"/>
                 <field name="display_name" string="Customer" class="o_avea_customer_wrap_cell"/>
                 <field name="email" optional="show" class="o_avea_customer_wrap_cell"/>
                 <field name="phone" optional="show"/>

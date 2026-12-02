@@ -301,6 +301,53 @@
     }
 }
 
+.o_list_view.o_avea_customer_list {
+    .o_list_table tbody tr.o_avea_duplicate_row {
+        td {
+            background-color: inherit !important;
+        }
+
+        &.o_avea_duplicate_row_0 {
+            background-color: #fff1e6;
+        }
+
+        &.o_avea_duplicate_row_1 {
+            background-color: #e8f1fa;
+        }
+
+        &.o_avea_duplicate_row_2 {
+            background-color: #eaf6ee;
+        }
+
+        &.o_avea_duplicate_row_3 {
+            background-color: #f5eaf6;
+        }
+
+        &.o_avea_duplicate_row_4 {
+            background-color: #fbf3d8;
+        }
+
+        &.o_avea_duplicate_row_start td:first-child {
+            box-shadow: inset 4px 0 0 var(--avea-brand, #c45c26);
+        }
+
+        &:hover,
+        &.o_data_row_selected,
+        &.o_data_row_selected:hover {
+            filter: brightness(0.97);
+        }
+    }
+
+    .o_data_cell[name="avea_duplicate_match"] .o_field_widget {
+        color: var(--o-gray-700, #495057);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        overflow: visible !important;
+        white-space: normal !important;
+        word-break: break-word;
+    }
+}
+
 @media (max-width: 991.98px) {
     .o_avea_workspace--customer-list .o_avea_customer_list_filters {
         grid-template-columns: 1fr;

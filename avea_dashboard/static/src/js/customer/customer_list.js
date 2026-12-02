@@ -2,6 +2,7 @@
 
 import { Pager } from "@web/core/pager/pager";
 import { ListController } from "@web/views/list/list_controller";
+import { ListRenderer } from "@web/views/list/list_renderer";
 import { listView } from "@web/views/list/list_view";
 import { registry } from "@web/core/registry";
 import { debounce } from "@web/core/utils/timing";
@@ -74,7 +75,8 @@ export class AveaCustomerListController extends ListController {
 
     get className() {
         const base = this.props.className || "";
-        return `${base} o_avea_catalogue_flush o_avea_workspace o_avea_workspace--customer o_avea_workspace--customer-list`.trim();
+        const duplicate = this.duplicateReviewActive ? " o_avea_duplicate_review" : "";
+        return `${base} o_avea_catalogue_flush o_avea_workspace o_avea_workspace--customer o_avea_workspace--customer-list${duplicate}`.trim();
     }
 
     get display() {
@@ -113,7 +115,7 @@ export class AveaCustomerListController extends ListController {
     get listSubtitle() {
         if (this.duplicateReviewActive) {
             return _t(
-                "Customers who share an email or phone number with someone else. Select two or three, then merge."
+                "Each shaded block is one match — same email or phone. Select two or three in a block, then merge."
             );
         }
         if (this.filterState.status === "follow_up") {
@@ -173,6 +175,9 @@ export class AveaCustomerListController extends ListController {
                 ["phone", "ilike", query]
             );
         }
+        if (this.duplicateReviewActive) {
+            return domain;
+        }
         switch (this.filterState.status) {
             case "active":
                 domain.push(["active", "=", true]);
@@ -202,6 +207,9 @@ export class AveaCustomerListController extends ListController {
     }
 
     _resolveOrderBy({ useDropdownOrder = false } = {}) {
+        if (this.duplicateReviewActive) {
+            return [];
+        }
         if (useDropdownOrder) {
             return this._getOrderBy();
         }
@@ -305,7 +313,32 @@ export class AveaCustomerListController extends ListController {
             return;
         }
         await this.actionService.doAction(action, {
-            onClose: () => this.model.load(),
+            onClose: () => this._reloadAfterMerge(),
+        });
+    }
+
+    async _reloadAfterMerge() {
+        if (!this.duplicateReviewActive) {
+            await this.model.load();
+            return;
+        }
+        const action = await this.orm.call(
+            "res.partner",
+            "action_avea_show_possible_duplicates",
+            []
+        );
+        if (!action?.type) {
+            return;
+        }
+        if (action.tag === "display_notification") {
+            await this.actionService.doAction(action);
+            await this.actionService.doAction("avea_till.action_avea_customer_centre", {
+                stackPosition: "replaceCurrentAction",
+            });
+            return;
+        }
+        await this.actionService.doAction(action, {
+            stackPosition: "replaceCurrentAction",
         });
     }
 
@@ -314,7 +347,26 @@ export class AveaCustomerListController extends ListController {
     }
 }
 
+export class AveaCustomerListRenderer extends ListRenderer {
+    getRowClass(record) {
+        const base = super.getRowClass(record) || "";
+        if (!this.props.list?.context?.avea_duplicate_review) {
+            return base;
+        }
+        const tone = record.data.avea_duplicate_group_tone || 0;
+        const key = record.data.avea_duplicate_group_key || "";
+        const records = this.props.list.records;
+        const index = records.indexOf(record);
+        const prev = index > 0 ? records[index - 1] : null;
+        const start = !prev || (prev.data.avea_duplicate_group_key || "") !== key;
+        return `${base} o_avea_duplicate_row o_avea_duplicate_row_${tone}${
+            start ? " o_avea_duplicate_row_start" : ""
+        }`.trim();
+    }
+}
+
 registry.category("views").add("avea_customer_list", {
     ...listView,
     Controller: AveaCustomerListController,
+    Renderer: AveaCustomerListRenderer,
 });

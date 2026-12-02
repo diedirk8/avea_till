@@ -107,6 +107,54 @@ class TestAveaCustomerCentre(TestPoSCommon):
         self.assertIn(first.id, ids)
         self.assertIn(second.id, ids)
         self.assertNotIn(lone.id, ids)
+        groups = self.env["res.partner"]._avea_duplicate_customer_groups()
+        match = next(
+            group
+            for group in groups
+            if first.id in group["partner_ids"]
+        )
+        self.assertIn(second.id, match["partner_ids"])
+        self.assertNotIn(lone.id, match["partner_ids"])
+        self.assertIn("dupe.shared@example.com", match["label"])
+        first.invalidate_recordset()
+        self.assertFalse(first.avea_duplicate_match)
+        reviewed = first.with_context(avea_duplicate_review=True)
+        reviewed.invalidate_recordset()
+        self.assertTrue(reviewed.avea_duplicate_match)
+        self.assertEqual(
+            reviewed.avea_duplicate_group_key,
+            second.with_context(avea_duplicate_review=True).avea_duplicate_group_key,
+        )
+
+    def test_duplicate_candidates_ignore_archived_and_group_sa_phones(self):
+        international = self.env["res.partner"].create(
+            {
+                "name": "Amy HOLLOWAY",
+                "customer_rank": 1,
+                "phone": "+27 65 821 8808",
+            }
+        )
+        local = self.env["res.partner"].create(
+            {
+                "name": "Amy Labuschagne",
+                "customer_rank": 1,
+                "phone": "065 821 8808",
+            }
+        )
+        ids = self.env["res.partner"]._avea_duplicate_customer_candidate_ids()
+        self.assertIn(international.id, ids)
+        self.assertIn(local.id, ids)
+        groups = self.env["res.partner"]._avea_duplicate_customer_groups()
+        match = next(
+            group
+            for group in groups
+            if international.id in group["partner_ids"]
+        )
+        self.assertEqual(set(match["partner_ids"]), {international.id, local.id})
+        local.active = False
+        leftover = self.env["res.partner"]._avea_duplicate_customer_candidate_ids()
+        self.assertNotIn(international.id, leftover)
+        self.assertNotIn(local.id, leftover)
 
     def test_merge_action_opens_wizard(self):
         partners = self.env["res.partner"].create(

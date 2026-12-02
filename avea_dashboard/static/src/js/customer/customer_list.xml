@@ -54,7 +54,7 @@
                                 t-on-input="(ev) => this.onFilterInputChange('searchText', ev)"
                             />
                         </div>
-                        <div class="o_avea_workspace_info_item o_avea_customer_filter_sort">
+                        <div t-if="!duplicateReviewActive" class="o_avea_workspace_info_item o_avea_customer_filter_sort">
                             <label class="o_avea_workspace_info_label" for="avea_customer_filter_sort">
                                 Sort by
                             </label>
@@ -69,7 +69,7 @@
                                 </t>
                             </select>
                         </div>
-                        <div class="o_avea_workspace_info_item o_avea_customer_filter_span_full">
+                        <div t-if="!duplicateReviewActive" class="o_avea_workspace_info_item o_avea_customer_filter_span_full">
                             <span class="o_avea_workspace_info_label">Show</span>
                             <div class="o_avea_period_selector o_avea_customer_list_status">
                                 <t t-foreach="statusOptions" t-as="opt" t-key="opt.value">
