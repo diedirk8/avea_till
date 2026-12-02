@@ -218,6 +218,41 @@ class TestAveaCustomerCentre(TestPoSCommon):
             set(action["context"]["active_ids"]), set(partners.ids)
         )
 
+    def test_customer_workspace_merge_closes_wizard(self):
+        keep, drop = self.env["res.partner"].create(
+            [
+                {
+                    "name": "Merge Keep",
+                    "customer_rank": 1,
+                    "email": "merge.keep@example.com",
+                },
+                {
+                    "name": "Merge Drop",
+                    "customer_rank": 1,
+                    "email": "merge.keep@example.com",
+                },
+            ]
+        )
+        wizard = (
+            self.env["base.partner.merge.automatic.wizard"]
+            .with_context(
+                active_model="res.partner",
+                active_ids=[keep.id, drop.id],
+                avea_customer_workspace=True,
+            )
+            .create(
+                {
+                    "state": "selection",
+                    "partner_ids": [Command.set([keep.id, drop.id])],
+                    "dst_partner_id": keep.id,
+                }
+            )
+        )
+        action = wizard.action_merge()
+        self.assertEqual(action["type"], "ir.actions.act_window_close")
+        self.assertTrue(keep.exists())
+        self.assertFalse(drop.exists())
+
     def test_product_shell_uses_avea_customer_form(self):
         partner = self.env["res.partner"].create(
             {"name": "Shell Customer", "customer_rank": 1}

@@ -6,7 +6,7 @@ import { ListRenderer } from "@web/views/list/list_renderer";
 import { listView } from "@web/views/list/list_view";
 import { registry } from "@web/core/registry";
 import { debounce } from "@web/core/utils/timing";
-import { useState, onMounted, onWillUnmount } from "@odoo/owl";
+import { status, useState, onMounted, onWillUnmount } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
 
@@ -317,29 +317,49 @@ export class AveaCustomerListController extends ListController {
         });
     }
 
+    _isAlive() {
+        return status(this) === "mounted" && Boolean(this.model?.root);
+    }
+
     async _reloadAfterMerge() {
-        if (!this.duplicateReviewActive) {
-            await this.model.load();
+        if (this._mergeReloadPending || !this._isAlive()) {
             return;
         }
-        const action = await this.orm.call(
-            "res.partner",
-            "action_avea_show_possible_duplicates",
-            []
-        );
-        if (!action?.type) {
-            return;
-        }
-        if (action.tag === "display_notification") {
-            await this.actionService.doAction(action);
-            await this.actionService.doAction("avea_till.action_avea_customer_centre", {
+        this._mergeReloadPending = true;
+        try {
+            if (!this.duplicateReviewActive) {
+                await this.model.load();
+                return;
+            }
+            const action = await this.env.services.orm.call(
+                "res.partner",
+                "action_avea_show_possible_duplicates",
+                []
+            );
+            if (!this._isAlive() || !action?.type) {
+                return;
+            }
+            if (action.tag === "display_notification") {
+                await this.actionService.doAction(action);
+                if (!this._isAlive()) {
+                    return;
+                }
+                await this.actionService.doAction("avea_till.action_avea_customer_centre", {
+                    stackPosition: "replaceCurrentAction",
+                });
+                return;
+            }
+            await this.actionService.doAction(action, {
                 stackPosition: "replaceCurrentAction",
             });
-            return;
+        } catch (_error) {
+            if (!this._isAlive()) {
+                return;
+            }
+            throw _error;
+        } finally {
+            this._mergeReloadPending = false;
         }
-        await this.actionService.doAction(action, {
-            stackPosition: "replaceCurrentAction",
-        });
     }
 
     async onClickClearSelection() {

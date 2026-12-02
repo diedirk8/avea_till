@@ -67,6 +67,18 @@ class BasePartnerMergeAutomaticWizard(models.TransientModel):
         self.ensure_one()
         return self.with_context(avea_customers_only=True).action_start_manual_process()
 
+    def _action_next_screen(self):
+        action = super()._action_next_screen()
+        if (
+            self.env.context.get("avea_customer_workspace")
+            and self.state == "finished"
+        ):
+            # Close instead of chaining the "no more contacts" dialog. That
+            # extra dialog re-fires onClose after Possible duplicates has
+            # already been replaced, which crashes the list controller.
+            return {"type": "ir.actions.act_window_close"}
+        return action
+
 
 class ResPartner(models.Model):
     _inherit = "res.partner"
