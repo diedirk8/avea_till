@@ -1189,6 +1189,103 @@ class AveaStockReceive(models.Model):
             return self.action_open_receive()
         return self.action_open_receive_history()
 
+    def _avea_reverse_done_picking(self):
+        """Take received qty back out of stock so this receipt can be posted again."""
+        self.ensure_one()
+        picking = self.picking_id.sudo()
+        if not picking or picking.state != "done":
+            return self.env["stock.picking"]
+        wizard = (
+            self.env["stock.return.picking"]
+            .sudo()
+            .with_context(
+                active_id=picking.id,
+                active_ids=picking.ids,
+                active_model="stock.picking",
+            )
+            .create({"picking_id": picking.id})
+        )
+        if not wizard.product_return_moves:
+            for method_name in ("_compute_product_return_moves", "_onchange_picking_id"):
+                method = getattr(wizard, method_name, None)
+                if method:
+                    method()
+                    if wizard.product_return_moves:
+                        break
+        to_return = wizard.product_return_moves.filtered(
+            lambda line: not line.move_id.product_uom.is_zero(line.quantity)
+        )
+        if not to_return:
+            raise UserError(
+                _(
+                    "This stock is no longer all on the shelf, so the receipt "
+                    "cannot be undone. Return or adjust those products first, "
+                    "then delete the bill."
+                )
+            )
+        for return_line in wizard.product_return_moves:
+            if "to_refund" in return_line._fields:
+                return_line.to_refund = False
+        try:
+            return_picking = wizard._create_return()
+        except UserError as error:
+            raise UserError(
+                _(
+                    "This stock is no longer all on the shelf, so the receipt "
+                    "cannot be undone. Return or adjust those products first, "
+                    "then delete the bill. (%(detail)s)",
+                    detail=error,
+                )
+            ) from error
+        if "to_refund" in return_picking.move_ids._fields:
+            return_picking.move_ids.write({"to_refund": False})
+        try:
+            self._avea_complete_picking(return_picking)
+        except UserError as error:
+            raise UserError(
+                _(
+                    "This stock is no longer all on the shelf, so the receipt "
+                    "cannot be undone. Return or adjust those products first, "
+                    "then delete the bill. (%(detail)s)",
+                    detail=error,
+                )
+            ) from error
+        return return_picking
+
+    def _avea_reset_after_bill_delete(self):
+        """Take stock back, then draft this receive after its vendor bill is gone."""
+        self.ensure_one()
+        receive = self.sudo()
+        receive._avea_reverse_done_picking()
+        return receive
+
+    def _avea_clear_posted_links(self):
+        """Drop PO/picking/bill links so Receive Stock can post this draft again."""
+        self.ensure_one()
+        receive = self.sudo()
+        order = receive.purchase_order_id
+        receive.write(
+            {
+                "state": "draft",
+                "bill_id": False,
+                "picking_id": False,
+                "purchase_order_id": False,
+                "mark_as_paid": False,
+                "supplier_credit_applied": 0.0,
+                "store_credit_applied": 0.0,
+            }
+        )
+        if order and order.state not in ("cancel", "draft"):
+            try:
+                order.button_cancel()
+            except UserError:
+                _logger.info(
+                    "Left purchase order %s in place after undoing receive %s",
+                    order.id,
+                    receive.id,
+                )
+        return receive
+
     def action_avea_delete_receive_payment(self):
         self.ensure_one()
         if not self.env.user._avea_can_delete_supplier_payment():

@@ -367,3 +367,28 @@ class TestAveaStockReceivePricing(TransactionCase):
         result = receive.action_receive_stock()
         self.assertEqual(result.get("res_model"), "avea.stock.receive.pricing.wizard")
         self.assertNotEqual(receive.state, "done")
+
+    def test_delete_stock_receipt_bill_lets_you_receive_again(self):
+        receive = self._create_receive(
+            qty=1.0, cost=100.0, choice="keep", invoice="DEL-RECEIVE-64"
+        )
+        receive.action_receive_stock()
+        bill = receive.bill_id
+        self.assertEqual(receive.state, "done")
+        self.assertTrue(bill)
+        on_hand = self.product.qty_available
+        action = bill.action_avea_delete_bill()
+        self.assertFalse(bill.exists())
+        self.assertEqual(receive.state, "draft")
+        self.assertFalse(receive.bill_id)
+        self.assertFalse(receive.picking_id)
+        self.assertEqual(action["res_model"], "avea.stock.receive")
+        self.assertEqual(action["res_id"], receive.id)
+        receive.invalidate_recordset()
+        self.product.invalidate_recordset(["qty_available"])
+        receive.action_receive_stock()
+        self.assertEqual(receive.state, "done")
+        self.assertTrue(receive.bill_id)
+        self.assertNotEqual(receive.bill_id, bill)
+        self.product.invalidate_recordset(["qty_available"])
+        self.assertAlmostEqual(self.product.qty_available, on_hand, places=2)

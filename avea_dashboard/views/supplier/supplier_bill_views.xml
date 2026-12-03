@@ -81,6 +81,15 @@
                     groups="avea_till.group_avea_owner,base.group_system"
                 />
                 <button
+                    name="action_avea_delete_bill"
+                    type="object"
+                    string="Delete"
+                    class="btn-link"
+                    confirm="Delete this bill? If it came from a stock receipt, that receipt is undone so you can receive it again."
+                    invisible="not avea_can_delete_bill"
+                    groups="avea_till.group_avea_owner,base.group_system"
+                />
+                <button
                     name="action_avea_open_linked_receive"
                     type="object"
                     string="Receipt"
@@ -90,6 +99,7 @@
                 <field name="avea_linked_receive_id" column_invisible="True"/>
                 <field name="avea_can_pay_bill" column_invisible="True"/>
                 <field name="avea_can_void_credit" column_invisible="True"/>
+                <field name="avea_can_delete_bill" column_invisible="True"/>
             </list>
         </field>
     </record>

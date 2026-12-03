@@ -511,6 +511,7 @@
                     <field name="avea_linked_receive_id" invisible="1"/>
                     <field name="avea_can_pay_bill" invisible="1"/>
                     <field name="avea_can_void_credit" invisible="1"/>
+                    <field name="avea_can_delete_bill" invisible="1"/>
 
                     <div class="o_avea_workspace_hero">
                         <div class="o_avea_workspace_hero_intro">
@@ -544,6 +545,15 @@
                                 class="btn btn-primary"
                                 confirm="This removes the credit from the books. Any bill it was applied to will show that amount unpaid again. Continue?"
                                 invisible="not avea_can_void_credit"
+                                groups="avea_till.group_avea_owner,base.group_system"
+                            />
+                            <button
+                                string="Delete bill"
+                                name="action_avea_delete_bill"
+                                type="object"
+                                class="btn btn-secondary"
+                                confirm="Delete this bill? If it came from a stock receipt, that receipt is undone so you can receive it again. Any cash or bank payment on it is removed unless it is already matched on a bank statement."
+                                invisible="not avea_can_delete_bill"
                                 groups="avea_till.group_avea_owner,base.group_system"
                             />
                             <button

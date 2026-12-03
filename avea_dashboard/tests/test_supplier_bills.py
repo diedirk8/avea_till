@@ -405,6 +405,64 @@ class TestAveaSupplierBills(TestPoSCommon):
             self.env["account.bank.statement.line"].search([("id", "=", line.id)])
         )
 
+    def test_delete_bill_removes_posted_invoice(self):
+        today = fields.Date.context_today(self.env.user)
+        bill = self._create_vendor_move(
+            "in_invoice", 95.0, "DEL-BILL-1", today, due=today + timedelta(days=7)
+        )
+        self.assertTrue(bill.with_user(self.owner).avea_can_delete_bill)
+        self.assertFalse(bill.with_user(self.manager).avea_can_delete_bill)
+        with self.assertRaises(AccessError):
+            bill.with_user(self.manager).action_avea_delete_bill()
+        bill.with_user(self.owner).action_avea_delete_bill()
+        self.assertFalse(
+            self.env["account.move"].search([("id", "=", bill.id)])
+        )
+
+    def test_delete_bill_removes_unmatched_payment(self):
+        today = fields.Date.context_today(self.env.user)
+        bill = self._create_vendor_move(
+            "in_invoice", 88.0, "DEL-PAID-1", today, due=today + timedelta(days=7)
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        line = self.env["avea.stock.mixin"]._avea_pay_vendor_bill(
+            bill, journal, self.partner, self.env.company, today, "Pay DEL-PAID-1"
+        )
+        bill.invalidate_recordset()
+        self.assertTrue(bill.currency_id.is_zero(bill.amount_residual))
+        bill.with_user(self.owner).action_avea_delete_bill()
+        self.assertFalse(self.env["account.move"].search([("id", "=", bill.id)]))
+        self.assertFalse(
+            self.env["account.bank.statement.line"].search([("id", "=", line.id)])
+        )
+
+    def test_cannot_delete_bill_with_matched_payment(self):
+        today = fields.Date.context_today(self.env.user)
+        bill = self._create_vendor_move(
+            "in_invoice", 64.0, "DEL-MATCHED-1", today, due=today + timedelta(days=7)
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        line = self.env["avea.stock.mixin"]._avea_pay_vendor_bill(
+            bill, journal, self.partner, self.env.company, today, "Pay DEL-MATCHED-1"
+        )
+        line.avea_cleared = True
+        line.invalidate_recordset()
+        with self.assertRaises(UserError):
+            bill.with_user(self.owner).action_avea_delete_bill()
+        self.assertTrue(bill.exists())
+        self.assertTrue(line.exists())
+
+    def test_bill_views_have_delete_button(self):
+        form = self.env.ref("avea_till.view_avea_supplier_bill_form").arch_db or ""
+        bills = self.env.ref("avea_till.view_avea_bills_list").arch_db or ""
+        self.assertIn("action_avea_delete_bill", form)
+        self.assertIn("Delete bill", form)
+        self.assertIn("action_avea_delete_bill", bills)
+
     def test_void_credit_note_reopens_applied_bill(self):
         today = fields.Date.context_today(self.env.user)
         bill = self._create_vendor_move(

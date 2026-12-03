@@ -49,6 +49,9 @@ class AccountMoveSupplierBill(models.Model):
     avea_can_void_credit = fields.Boolean(
         compute="_compute_avea_can_void_credit",
     )
+    avea_can_delete_bill = fields.Boolean(
+        compute="_compute_avea_can_delete_bill",
+    )
     avea_bill_status = fields.Selection(
         selection=[
             ("open", "Open"),
@@ -364,6 +367,16 @@ class AccountMoveSupplierBill(models.Model):
                 and move.state == "posted"
             )
 
+    def _compute_avea_can_delete_bill(self):
+        can_delete = self.env.user._avea_can_delete_supplier_payment()
+        for move in self:
+            move.avea_can_delete_bill = bool(
+                can_delete
+                and move._name == "account.move"
+                and move.move_type == "in_invoice"
+                and move.state == "posted"
+            )
+
     def action_avea_void_supplier_credit(self):
         """Cancel a posted supplier credit note.
 
@@ -398,6 +411,61 @@ class AccountMoveSupplierBill(models.Model):
                 ),
                 "type": "success",
                 "next": self.action_avea_open_bills(),
+            },
+        }
+
+    def action_avea_delete_bill(self):
+        """Remove a supplier bill. Stock-receipt bills are undone so you can receive again."""
+        self.ensure_one()
+        if not self.env.user._avea_can_delete_supplier_payment():
+            raise AccessError(_("Only an administrator can delete a bill."))
+        if self.move_type != "in_invoice":
+            raise UserError(_("Only a supplier bill can be deleted this way."))
+        if self.state != "posted":
+            raise UserError(_("This bill is not posted."))
+        bill = self.sudo()
+        receive = bill.avea_linked_receive_id
+        payments = self.env["avea.stock.mixin"].sudo()._avea_statement_lines_for_bill(
+            bill
+        )
+        if payments.filtered("avea_cleared"):
+            raise UserError(
+                _(
+                    "This bill has a payment already matched on a bank statement. "
+                    "Unmatch it in bank recon first, then delete the bill."
+                )
+            )
+        if receive:
+            receive._avea_reset_after_bill_delete()
+        for payment in payments.exists():
+            if payment.avea_is_supplier_payment:
+                payment._avea_unlink_supplier_payment()
+            else:
+                payment.line_ids.remove_move_reconcile()
+        bill.invalidate_recordset()
+        if bill.exists():
+            bill.line_ids.remove_move_reconcile()
+            po_lines = bill.invoice_line_ids.filtered(
+                lambda line: "purchase_line_id" in line._fields and line.purchase_line_id
+            )
+            if po_lines:
+                po_lines.write({"purchase_line_id": False})
+            if bill.state == "posted":
+                bill.button_draft()
+            bill.with_context(force_delete=True).unlink()
+        if receive and receive.exists():
+            receive._avea_clear_posted_links()
+            return receive._avea_receive_action(
+                receive, name=_("Receive Stock")
+            )
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Bill deleted"),
+                "message": _("You can record it again from Receive Stock or Expenses."),
+                "type": "success",
+                "next": self.env["account.move"].action_avea_open_bills(),
             },
         }
 
