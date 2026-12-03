@@ -18,6 +18,7 @@ const STATUS_OPTIONS = [
     { value: "overdue", label: "Overdue" },
     { value: "paid", label: "Paid" },
     { value: "credit", label: "Credit notes" },
+    { value: "credit_open", label: "Unused credit" },
 ];
 
 const SORT_OPTIONS = [
@@ -45,7 +46,7 @@ export class AveaBillListController extends ListController {
         this.actionService = useService("action");
         this.filterState = useState({
             searchText: "",
-            status: "all",
+            status: this.props.context?.avea_credit_notes_list ? "credit_open" : "all",
             sortBy: "newest",
         });
         this._applyFiltersDebounced = debounce(() => this.applyFilters(), 300);
@@ -78,12 +79,20 @@ export class AveaBillListController extends ListController {
     }
 
     get listTitle() {
+        if (this.props.context?.avea_credit_notes_list) {
+            return _t("Credit notes");
+        }
         return _t("Bills");
     }
 
     get listSubtitle() {
+        if (this.props.context?.avea_credit_notes_list) {
+            return _t(
+                "Supplier credit notes. Unused credit can still be applied to a bill. Used credits already reduced what you owe."
+            );
+        }
         return _t(
-            "Recent supplier bills, paid and unpaid. Record a payment to tick the bills it covers."
+            "Recent supplier bills, paid and unpaid. Unused credit is credit notes that have not been applied yet."
         );
     }
 
@@ -133,7 +142,10 @@ export class AveaBillListController extends ListController {
                 ["avea_supplier_bill_label", "ilike", query]
             );
         }
-        if (this.filterState.status !== "all") {
+        if (this.filterState.status === "credit_open") {
+            domain.push(["move_type", "=", "in_refund"]);
+            domain.push(["amount_residual", "!=", 0]);
+        } else if (this.filterState.status !== "all") {
             domain.push(["avea_bill_status", "=", this.filterState.status]);
         }
         return domain;

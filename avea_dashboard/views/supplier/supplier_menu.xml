@@ -41,12 +41,21 @@
     />
 
     <menuitem
+        id="menu_avea_supplier_credits"
+        name="Credit notes"
+        parent="menu_avea_suppliers_hub"
+        action="action_avea_supplier_credits"
+        groups="avea_till.group_avea_manager"
+        sequence="4"
+    />
+
+    <menuitem
         id="menu_avea_supplier_payments"
         name="Payments"
         parent="menu_avea_suppliers_hub"
         action="action_avea_supplier_payments"
         groups="avea_till.group_avea_manager"
-        sequence="4"
+        sequence="5"
     />
 
 </odoo>

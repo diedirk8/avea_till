@@ -169,6 +169,7 @@ class TestAveaSupplierCentre(TestPoSCommon):
         action = partner.action_avea_open_what_we_owe()
         self.assertEqual(action["res_model"], "account.move")
         self.assertIn(("partner_id", "=", partner.id), action["domain"])
+        self.assertIn(("move_type", "=", "in_invoice"), action["domain"])
         self.assertIn(("amount_residual", "!=", 0), action["domain"])
         self.assertEqual(bill.avea_supplier_bill_source, "bill")
         self.assertTrue(bill.avea_supplier_bill_label)
@@ -259,3 +260,36 @@ class TestAveaSupplierCentre(TestPoSCommon):
         self.assertIn("supplier_rank", action.domain)
         menu = self.env.ref("avea_till.menu_avea_supplier_centre")
         self.assertEqual(menu.action, action)
+
+    def test_unused_credit_note_shows_on_supplier_not_in_bills_we_owe(self):
+        partner = self.env["res.partner"].create(
+            {"name": "Minitra Credit", "supplier_rank": 1}
+        )
+        bill = self._create_unpaid_bill(partner, 500.0, ref="BILL-OPEN")
+        credit = self.env["account.move"].create(
+            {
+                "move_type": "in_refund",
+                "partner_id": partner.id,
+                "invoice_date": "2026-10-01",
+                "ref": "CN-OPEN",
+                "invoice_line_ids": [
+                    Command.create(
+                        {
+                            "name": "Return",
+                            "quantity": 1,
+                            "price_unit": 80.0,
+                        }
+                    )
+                ],
+            }
+        )
+        credit.action_post()
+        partner.invalidate_recordset()
+        self.assertIn(bill, partner.avea_open_vendor_move_ids)
+        self.assertNotIn(credit, partner.avea_open_vendor_move_ids)
+        self.assertIn(credit, partner.avea_open_credit_move_ids)
+        self.assertGreater(partner.avea_supplier_credit_available, 0)
+        action = partner.action_avea_open_supplier_credits()
+        self.assertEqual(action["res_model"], "account.move")
+        self.assertIn(("partner_id", "=", partner.id), action["domain"])
+        self.assertIn(("move_type", "=", "in_refund"), action["domain"])

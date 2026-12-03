@@ -16,6 +16,7 @@
                 <filter string="Overdue" name="avea_bills_overdue" domain="[('avea_bill_status', '=', 'overdue')]"/>
                 <filter string="Paid" name="avea_bills_paid" domain="[('avea_bill_status', '=', 'paid')]"/>
                 <filter string="Credit notes" name="avea_bills_credit" domain="[('avea_bill_status', '=', 'credit')]"/>
+                <filter string="Unused credit" name="avea_bills_credit_open" domain="[('move_type', '=', 'in_refund'), ('amount_residual', '!=', 0)]"/>
                 <separator/>
                 <filter string="Stock receipts" name="avea_bills_stock" domain="[('avea_supplier_bill_source', '=', 'stock')]"/>
                 <filter string="Expenses" name="avea_bills_expense" domain="[('avea_supplier_bill_source', '=', 'expense')]"/>
@@ -41,7 +42,8 @@
                 class="o_avea_catalogue_flush o_avea_customer_list o_avea_workspace o_avea_workspace--customer o_avea_workspace--customer-list o_avea_workspace--supplier o_avea_bills_list"
                 decoration-danger="avea_bill_status == 'overdue'"
                 decoration-success="avea_bill_status == 'paid'"
-                decoration-muted="avea_bill_status == 'credit'"
+                decoration-info="avea_bill_status == 'credit' and amount_residual != 0"
+                decoration-muted="avea_bill_status == 'credit' and amount_residual == 0"
             >
                 <field name="currency_id" column_invisible="True"/>
                 <field name="invoice_date" string="Date"/>
@@ -116,6 +118,37 @@
             </p>
             <p>
                 Bills appear here when you receive stock or record a supplier expense.
+            </p>
+        </field>
+    </record>
+
+    <record id="action_avea_supplier_credits" model="ir.actions.act_window">
+        <field name="name">Credit notes</field>
+        <field name="res_model">account.move</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_avea_bills_search"/>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_avea_bills_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_avea_supplier_bill_form')}),
+        ]"/>
+        <field name="target">main</field>
+        <field name="domain">[('move_type', '=', 'in_refund'), ('state', '=', 'posted')]</field>
+        <field name="context">{
+            'avea_supplier_workspace': True,
+            'avea_credit_notes_list': True,
+            'clear_breadcrumbs': True,
+            'no_breadcrumbs': True,
+            'create': False,
+            'delete': False,
+            'search_default_avea_bills_credit_open': 1,
+        }</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No unused credit notes
+            </p>
+            <p>
+                Credit notes appear here after a stock return or when a leftover payment sits on the supplier.
+                Still unused is credit you can apply to the next bill.
             </p>
         </field>
     </record>

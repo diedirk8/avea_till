@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+from markupsafe import Markup, escape
 from odoo import _, api, fields, models
+from odoo.tools.misc import format_date, formatLang
 from odoo.tools.safe_eval import safe_eval
 
 
@@ -54,6 +56,16 @@ class ResPartnerSupplierCentre(models.Model):
         "account.move",
         string="Open bills",
         compute="_compute_avea_open_vendor_moves",
+    )
+    avea_open_credit_move_ids = fields.Many2many(
+        "account.move",
+        string="Unused credit notes",
+        compute="_compute_avea_open_vendor_moves",
+    )
+    avea_unused_credit_html = fields.Html(
+        string="Leftover payments",
+        compute="_compute_avea_open_vendor_moves",
+        sanitize=False,
     )
 
     @api.depends(
@@ -119,18 +131,63 @@ class ResPartnerSupplierCentre(models.Model):
     )
     def _compute_avea_open_vendor_moves(self):
         Move = self.env["account.move"].sudo()
+        mixin = self.env["avea.stock.mixin"]
+        company = self.env.company
+        currency = company.currency_id
         for partner in self:
             if not partner.id:
                 partner.avea_open_vendor_move_ids = Move.browse()
+                partner.avea_open_credit_move_ids = Move.browse()
+                partner.avea_unused_credit_html = False
                 continue
             partner.avea_open_vendor_move_ids = Move.search(
                 [
                     ("partner_id", "=", partner.id),
-                    ("move_type", "in", ("in_invoice", "in_refund")),
+                    ("move_type", "=", "in_invoice"),
                     ("state", "=", "posted"),
                     ("amount_residual", "!=", 0),
                 ],
                 order="invoice_date desc, id desc",
+            )
+            partner.avea_open_credit_move_ids = Move.search(
+                [
+                    ("partner_id", "=", partner.id),
+                    ("move_type", "=", "in_refund"),
+                    ("state", "=", "posted"),
+                    ("amount_residual", "!=", 0),
+                ],
+                order="invoice_date desc, id desc",
+            )
+            leftover_parts = []
+            for line in mixin._avea_supplier_credit_amls(partner, company):
+                residual = abs(line.amount_residual)
+                if currency.is_zero(residual):
+                    continue
+                if line.move_id.move_type == "in_refund":
+                    continue
+                date_label = format_date(self.env, line.date) if line.date else ""
+                amount = formatLang(self.env, residual, currency_obj=currency)
+                statement = line.move_id.statement_line_id
+                label = (
+                    (statement.payment_ref if statement else False)
+                    or line.name
+                    or line.move_id.name
+                    or ""
+                )
+                leftover_parts.append(
+                    Markup("<p class='text-muted o_avea_supplier_open_hint'>")
+                    + escape(
+                        _(
+                            "%s — leftover payment %s — %s still unused",
+                            date_label,
+                            label,
+                            amount,
+                        )
+                    )
+                    + Markup("</p>")
+                )
+            partner.avea_unused_credit_html = (
+                Markup("").join(leftover_parts) if leftover_parts else False
             )
 
     @api.model_create_multi
@@ -210,7 +267,7 @@ class ResPartnerSupplierCentre(models.Model):
             ],
             "domain": [
                 ("partner_id", "=", self.id),
-                ("move_type", "in", ("in_invoice", "in_refund")),
+                ("move_type", "=", "in_invoice"),
                 ("state", "=", "posted"),
                 ("amount_residual", "!=", 0),
             ],
@@ -274,6 +331,19 @@ class ResPartnerSupplierCentre(models.Model):
         action["domain"] = [
             ("partner_id", "=", self.id),
             ("move_type", "in", ("in_invoice", "in_refund")),
+            ("state", "=", "posted"),
+        ]
+        return action
+
+    def action_avea_open_supplier_credits(self):
+        self.ensure_one()
+        action = self.env["ir.actions.act_window"]._for_xml_id(
+            "avea_till.action_avea_supplier_credits"
+        )
+        action["name"] = _("Credit notes — %s", self.display_name)
+        action["domain"] = [
+            ("partner_id", "=", self.id),
+            ("move_type", "=", "in_refund"),
             ("state", "=", "posted"),
         ]
         return action

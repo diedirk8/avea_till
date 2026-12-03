@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 from collections.abc import Collection
 
+from markupsafe import Markup, escape
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.fields import Domain
+from odoo.tools.misc import format_date, formatLang
 from odoo.tools.safe_eval import safe_eval
 
 
@@ -62,6 +64,11 @@ class AccountMoveSupplierBill(models.Model):
         string="Amount paid",
         currency_field="currency_id",
         compute="_compute_avea_bill_status",
+    )
+    avea_applied_html = fields.Html(
+        string="What reduced this",
+        compute="_compute_avea_applied_html",
+        sanitize=False,
     )
 
     @api.depends(
@@ -255,6 +262,97 @@ class AccountMoveSupplierBill(models.Model):
         if operator in ("!=", "not in"):
             return ~result
         return result
+
+    def _avea_application_counterpart(self, payable_line, partial):
+        if partial.credit_move_id == payable_line:
+            return partial.debit_move_id
+        if partial.debit_move_id == payable_line:
+            return partial.credit_move_id
+        return self.env["account.move.line"]
+
+    def _avea_application_kind_label(self, other):
+        move = other.move_id
+        statement = move.statement_line_id
+        if move.move_type == "in_refund":
+            kind = _("Credit note")
+        elif move.move_type == "in_invoice":
+            kind = _("Supplier bill")
+        elif statement or other.payment_id:
+            kind = _("Bank / cash payment")
+        else:
+            kind = _("Journal entry")
+        label = (
+            (statement.payment_ref if statement else False)
+            or move.ref
+            or other.name
+            or move.name
+            or ""
+        )
+        if move.name and move.name not in (label or "") and move.name != "/":
+            label = f"{label} ({move.name})" if label else move.name
+        return kind, label
+
+    def _avea_bill_application_rows(self):
+        self.ensure_one()
+        rows = []
+        payable_lines = self.line_ids.filtered(
+            lambda line: line.account_id.account_type == "liability_payable"
+        )
+        for payable in payable_lines:
+            partials = payable.matched_debit_ids | payable.matched_credit_ids
+            for partial in partials:
+                other = self._avea_application_counterpart(payable, partial)
+                if not other or other == payable:
+                    continue
+                kind, label = self._avea_application_kind_label(other)
+                rows.append(
+                    {
+                        "date": other.date or partial.max_date,
+                        "kind": kind,
+                        "label": label,
+                        "amount": partial.amount,
+                    }
+                )
+        rows.sort(key=lambda row: (row["date"] or fields.Date.today(), row["label"] or ""))
+        return rows
+
+    @api.depends(
+        "line_ids.amount_residual",
+        "line_ids.matched_debit_ids",
+        "line_ids.matched_credit_ids",
+        "line_ids.matched_debit_ids.amount",
+        "line_ids.matched_credit_ids.amount",
+    )
+    def _compute_avea_applied_html(self):
+        for move in self:
+            if move._name != "account.move":
+                move.avea_applied_html = False
+                continue
+            rows = move._avea_bill_application_rows()
+            if not rows:
+                move.avea_applied_html = False
+                continue
+            parts = [Markup('<div class="o_avea_stock_product_fields">')]
+            currency = move.currency_id or move.company_id.currency_id
+            for row in rows:
+                amount = formatLang(self.env, row["amount"], currency_obj=currency)
+                date_label = (
+                    format_date(self.env, row["date"]) if row["date"] else ""
+                )
+                parts.append(
+                    Markup(
+                        '<div class="o_avea_workspace_info_item o_avea_stock_product_fields_span">'
+                    )
+                    + Markup('<span class="o_avea_workspace_info_label">')
+                    + escape(date_label)
+                    + Markup("</span><span>")
+                    + escape(
+                        _("%s · %s · %s", row["kind"], row["label"], amount)
+                    )
+                    + Markup("</span></div>")
+                )
+            parts.append(Markup("</div>"))
+            move.avea_applied_html = Markup("").join(parts)
 
     def _compute_avea_can_void_credit(self):
         can_void = self.env.user._avea_can_delete_supplier_payment()

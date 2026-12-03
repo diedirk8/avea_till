@@ -173,6 +173,13 @@
                                 invisible="not id"
                             />
                             <button
+                                string="Credit notes"
+                                name="action_avea_open_supplier_credits"
+                                type="object"
+                                class="btn btn-secondary"
+                                invisible="not id"
+                            />
+                            <button
                                 string="Payments"
                                 name="action_avea_open_supplier_payments"
                                 type="object"
@@ -214,13 +221,13 @@
                             </div>
                             <p class="text-muted o_avea_supplier_open_hint" invisible="not avea_open_vendor_move_ids">
                                 These unpaid bills add up to <strong>We owe</strong>.
-                                Open a bill to see the lines, then record a payment from cash or bank.
+                                Open a bill to see what already reduced it, then record a payment from cash or bank.
                             </p>
                             <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_vendor_move_ids or avea_supplier_credit_available">
                                 Nothing outstanding. Receive stock or add an expense to create a bill.
                             </p>
                             <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_vendor_move_ids or not avea_supplier_credit_available">
-                                Nothing outstanding. Their credit is leftover from overpayments and returns. Tick Use supplier credit on the next receipt or bill payment to apply it.
+                                Nothing outstanding. Unused credit is listed below. Tick Use supplier credit on the next receipt or bill payment to apply it.
                             </p>
                             <field
                                 name="avea_open_vendor_move_ids"
@@ -234,6 +241,7 @@
                                     <field name="avea_supplier_bill_label" string="What this is"/>
                                     <field name="ref" string="Their invoice" optional="show"/>
                                     <field name="amount_total" string="Total" widget="monetary"/>
+                                    <field name="avea_amount_paid" string="Paid" widget="monetary"/>
                                     <field name="amount_residual" string="Still open" widget="monetary"/>
                                     <button
                                         name="action_avea_pay_supplier_bill"
@@ -253,6 +261,60 @@
                                     <field name="avea_can_pay_bill" column_invisible="True"/>
                                 </list>
                             </field>
+                        </div>
+
+                        <div class="o_avea_stock_product_panel o_avea_supplier_unused_credit" invisible="not id">
+                            <div class="o_avea_customer_panel_heading">
+                                <h2 class="o_avea_workspace_section_title">
+                                    <i class="fa fa-undo" title="Unused credit" aria-hidden="true"/>
+                                    Unused credit
+                                </h2>
+                                <button
+                                    name="action_avea_open_supplier_credits"
+                                    type="object"
+                                    string="All credit notes"
+                                    class="btn btn-link btn-sm"
+                                />
+                            </div>
+                            <p class="text-muted o_avea_supplier_open_hint" invisible="avea_open_credit_move_ids or avea_unused_credit_html">
+                                No unused credit notes or leftover payments.
+                                If a bill's Still open is lower than Total, that difference was already paid or applied — open the bill to see what reduced it.
+                            </p>
+                            <p class="text-muted o_avea_supplier_open_hint" invisible="not avea_open_credit_move_ids and not avea_unused_credit_html">
+                                This credit can still be used. Tick Use supplier credit on the next receipt or bill payment to apply it.
+                            </p>
+                            <field
+                                name="avea_open_credit_move_ids"
+                                nolabel="1"
+                                readonly="1"
+                                invisible="not avea_open_credit_move_ids"
+                            >
+                                <list create="false" edit="false" delete="false" default_order="invoice_date desc">
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="invoice_date" string="Date"/>
+                                    <field name="avea_supplier_bill_label" string="Credit note"/>
+                                    <field name="ref" string="Their number" optional="show"/>
+                                    <field name="amount_total" string="Total" widget="monetary"/>
+                                    <field name="amount_residual" string="Still unused" widget="monetary"/>
+                                    <button
+                                        name="action_avea_void_supplier_credit"
+                                        type="object"
+                                        string="Void"
+                                        class="btn-link"
+                                        confirm="This removes the credit from the books. Any bill it was applied to will show that amount unpaid again. Continue?"
+                                        invisible="not avea_can_void_credit"
+                                        groups="avea_till.group_avea_owner,base.group_system"
+                                    />
+                                    <field name="avea_can_void_credit" column_invisible="True"/>
+                                </list>
+                            </field>
+                            <field
+                                name="avea_unused_credit_html"
+                                nolabel="1"
+                                readonly="1"
+                                widget="html"
+                                invisible="not avea_unused_credit_html"
+                            />
                         </div>
 
                         <div class="o_avea_stock_product_panel">
@@ -414,6 +476,7 @@
                 <field name="avea_supplier_bill_label" string="What this is"/>
                 <field name="ref" string="Their invoice"/>
                 <field name="amount_total" string="Total" widget="monetary"/>
+                <field name="avea_amount_paid" string="Paid" widget="monetary"/>
                 <field name="amount_residual" string="Still open" widget="monetary"/>
                 <button
                     name="action_avea_pay_supplier_bill"
@@ -562,6 +625,21 @@
                                         <field name="name" nolabel="1" readonly="1"/>
                                     </div>
                                 </div>
+                            </div>
+                            <div class="o_avea_stock_product_panel" invisible="not avea_applied_html">
+                                <h2 class="o_avea_workspace_section_title" invisible="move_type == 'in_refund'">
+                                    What reduced this
+                                </h2>
+                                <h2 class="o_avea_workspace_section_title" invisible="move_type != 'in_refund'">
+                                    Applied to
+                                </h2>
+                                <p class="text-muted o_avea_supplier_open_hint" invisible="move_type == 'in_refund'">
+                                    Total minus Still open is already paid or credited. This is that difference.
+                                </p>
+                                <p class="text-muted o_avea_supplier_open_hint" invisible="move_type != 'in_refund'">
+                                    Bills this credit note already reduced. Still unused is what is left to apply.
+                                </p>
+                                <field name="avea_applied_html" nolabel="1" readonly="1" widget="html"/>
                             </div>
                             <div class="o_avea_stock_product_panel">
                                 <h2 class="o_avea_workspace_section_title">Lines</h2>

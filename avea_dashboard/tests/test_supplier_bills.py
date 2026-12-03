@@ -185,6 +185,13 @@ class TestAveaSupplierBills(TestPoSCommon):
         self.assertEqual(back["res_model"], "account.move")
         self.assertEqual(back["id"], bills.id)
 
+        credits = self.env.ref("avea_till.action_avea_supplier_credits")
+        self.assertEqual(credits.res_model, "account.move")
+        self.assertIn("in_refund", credits.domain)
+        self.assertEqual(
+            self.env.ref("avea_till.menu_avea_supplier_credits").action, credits
+        )
+
     def test_paid_bill_appears_in_payments(self):
         today = fields.Date.context_today(self.env.user)
         bill = self._create_vendor_move(
@@ -839,6 +846,9 @@ class TestAveaSupplierBills(TestPoSCommon):
             surplus,
             places=2,
         )
+        self.assertFalse(self.partner.avea_open_credit_move_ids)
+        self.assertTrue(self.partner.avea_unused_credit_html)
+        self.assertIn("leftover payment", self.partner.avea_unused_credit_html)
 
     def test_pay_bills_leftover_credit_applies_to_next_bill(self):
         today = fields.Date.context_today(self.env.user)
@@ -1085,3 +1095,57 @@ class TestAveaSupplierBills(TestPoSCommon):
         self.assertEqual(bill.payment_state, "not_paid")
         self.assertAlmostEqual(bill.amount_residual, 10737.05, places=2)
         self.assertEqual(bill.avea_supplier_bill_source, "arrears")
+
+    def test_bill_shows_what_reduced_it_and_hides_used_credit_notes(self):
+        today = fields.Date.context_today(self.env.user)
+        arrears = self._create_vendor_move(
+            "in_invoice",
+            31626.90,
+            "Closing Balance as at: 02/09/2026",
+            today,
+            due=today,
+        )
+        journal = self._pay_journal()
+        if not journal:
+            self.skipTest("No Avea cash/bank journal is configured")
+        applied_amount = 1308.40
+        self.env["avea.stock.mixin"]._avea_pay_vendor_bill(
+            arrears,
+            journal,
+            self.partner,
+            self.env.company,
+            today,
+            "Closing Balance as at: 02/09/2026, INV0050375",
+            amount=applied_amount,
+        )
+        arrears.invalidate_recordset()
+        self.assertAlmostEqual(arrears.avea_amount_paid, applied_amount, places=2)
+        html = (arrears.avea_applied_html or "").replace("\xa0", " ")
+        self.assertIn("Bank / cash payment", html)
+        compact = html.replace(" ", "")
+        self.assertTrue("1308.40" in compact or "1308,40" in compact)
+
+        used_credit = self._create_vendor_move(
+            "in_refund", 51.75, "CN-USED", today, due=today
+        )
+        self.env["avea.stock.mixin"]._avea_apply_supplier_credits_to_bill(
+            arrears, self.partner, self.env.company
+        )
+        open_credit = self._create_vendor_move(
+            "in_refund", 379.50, "CN-OPEN", today, due=today
+        )
+        self.partner.invalidate_recordset()
+        open_credit.invalidate_recordset()
+        used_credit.invalidate_recordset()
+        self.assertIn(open_credit, self.partner.avea_open_credit_move_ids)
+        self.assertNotIn(used_credit, self.partner.avea_open_credit_move_ids)
+        self.assertNotIn(open_credit, self.partner.avea_open_vendor_move_ids)
+        Move = self.env["account.move"]
+        unused = Move.search(
+            [
+                ("move_type", "=", "in_refund"),
+                ("amount_residual", "!=", 0),
+                ("id", "in", (open_credit.id, used_credit.id)),
+            ]
+        )
+        self.assertEqual(unused, open_credit)

@@ -506,6 +506,13 @@ class AveaStockMixin(models.AbstractModel):
         recs.flush_recordset(
             ["avea_supplier_credit_available", "avea_supplier_payable"]
         )
+        recs.invalidate_recordset(
+            [
+                "avea_open_vendor_move_ids",
+                "avea_open_credit_move_ids",
+                "avea_unused_credit_html",
+            ]
+        )
 
     @api.model
     def _avea_partner_store_credit_balance(self, partner):
