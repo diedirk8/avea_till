@@ -767,7 +767,7 @@ Date Description Amount Balance Accrued Bank Charges
             company.avea_cash_safe_journal_id, wizard.available_transfer_journal_ids
         )
 
-    def test_adt_record_refuses_when_transfer_already_on_bank(self):
+    def test_adt_record_opens_income_when_transfer_already_on_bank(self):
         journal = self._bank_journal()
         if not journal:
             return
@@ -789,8 +789,38 @@ Date Description Amount Balance Accrued Bank Charges
         line.reconciliation_id._avea_match_lines()
         line.invalidate_recordset()
         self.assertTrue(line.statement_line_id or line.candidate_statement_line_ids)
-        with self.assertRaises(UserError):
-            line.action_open_booking_wizard()
+        transfer_line = line.statement_line_id
+        action = line.action_open_booking_wizard()
+        self.assertEqual(action["res_model"], "avea.operational.income.wizard")
+        drawings = self.env["account.account"].search(
+            [
+                ("code", "=", "300070"),
+                ("company_ids", "in", self.env.company.id),
+            ],
+            limit=1,
+        )
+        if not drawings:
+            return
+        self.env["avea.operational.income.wizard"].create(
+            {
+                "bank_reconcile_line_id": line.id,
+                "amount": 4000.0,
+                "income_date": line.bank_date,
+                "description": "Not the ATM transfer",
+                "received_in_journal_id": journal.id,
+                "company_id": self.env.company.id,
+                "income_account_id": drawings.id,
+            }
+        ).action_record_income()
+        line.invalidate_recordset()
+        self.assertEqual(line.match_state, "matched")
+        self.assertTrue(line.statement_line_id)
+        if transfer_line:
+            self.assertNotEqual(line.statement_line_id, transfer_line)
+        counterpart = line.statement_line_id.move_id.line_ids.filtered(
+            lambda aml: aml.account_id == drawings
+        )
+        self.assertTrue(counterpart)
 
     def test_adt_hint_points_at_nearby_cash_safe_transfer(self):
         journal = self._bank_journal()
@@ -816,8 +846,8 @@ Date Description Amount Balance Accrued Bank Charges
         digits = "".join(ch for ch in hint if ch.isdigit())
         self.assertIn("4100", digits)
         self.assertIn("3850", digits)
-        with self.assertRaises(UserError):
-            line.action_open_booking_wizard()
+        action = line.action_open_booking_wizard()
+        self.assertEqual(action["res_model"], "avea.operational.income.wizard")
 
     def test_adt_6500_matches_7000_transfer_with_fee_writeoff(self):
         journal = self._bank_journal()

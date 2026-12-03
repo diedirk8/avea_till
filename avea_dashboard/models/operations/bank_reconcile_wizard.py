@@ -2332,9 +2332,9 @@ class AveaBankReconcileLine(models.Model):
             )
         return _(
             "Transfer Money already put %(book)s on this bank on %(date)s (%(ref)s). "
-            "This statement line is %(bank)s — Match/Accept that transfer and "
-            "the difference posts as a cash-deposit fee. Do not Record as income "
-            "unless that transfer is something else.",
+            "This statement line is %(bank)s — Match/Accept if they are the same "
+            "(the difference posts as a cash-deposit fee). Record if that transfer "
+            "is something else.",
             book=book,
             date=format_date(self.env, line.date),
             ref=line.payment_ref or "",
@@ -2864,23 +2864,8 @@ class AveaBankReconcileLine(models.Model):
         if chosen in ("director", "transfer", "income") and chosen != suggested:
             action = chosen
         if action == "transfer":
-            nearby_hint = self._avea_nearby_liquidity_transfer_hint()
-            if (
-                self.statement_line_id
-                or self.candidate_statement_line_ids
-                or nearby_hint
-            ):
-                raise UserError(
-                    nearby_hint
-                    or _(
-                        "This cash already has a book entry in Avea — usually "
-                        "Transfer Money from Cash Safe into this bank. Use Match "
-                        "on that line instead of Record, or you will take the "
-                        "money out of the other account twice."
-                    )
-                )
-            # No transfer on the books. If the cash accounts already balance,
-            # this is new money — income or drawings — not another safe withdrawal.
+            # Match links an existing Transfer Money. Record posts income or
+            # drawings when this deposit is not that transfer.
             return self._avea_open_income_wizard()
         if action == "director":
             if self.currency_id.compare_amounts(self.amount, 0.0) > 0:
