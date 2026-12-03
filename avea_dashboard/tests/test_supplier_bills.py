@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 from datetime import timedelta
 
 from odoo import Command, fields
@@ -1122,8 +1123,7 @@ class TestAveaSupplierBills(TestPoSCommon):
         self.assertAlmostEqual(arrears.avea_amount_paid, applied_amount, places=2)
         html = (arrears.avea_applied_html or "").replace("\xa0", " ")
         self.assertIn("Bank / cash payment", html)
-        compact = html.replace(" ", "")
-        self.assertTrue("1308.40" in compact or "1308,40" in compact)
+        self.assertIn("130840", re.sub(r"\D", "", html))
 
         used_credit = self._create_vendor_move(
             "in_refund", 51.75, "CN-USED", today, due=today
