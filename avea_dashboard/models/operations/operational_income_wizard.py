@@ -98,7 +98,7 @@ class AveaOperationalIncomeWizard(models.TransientModel):
         for wizard in self:
             if wizard.is_drawings:
                 wizard.account_hint = _(
-                    "This is not a sale. Put whose money it is in the description."
+                    "Owner drawings — say who in the description if needed."
                 )
             else:
                 wizard.account_hint = False

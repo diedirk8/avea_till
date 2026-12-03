@@ -5,7 +5,7 @@
         <field name="name">avea.operational.income.wizard.form</field>
         <field name="model">avea.operational.income.wizard</field>
         <field name="arch" type="xml">
-            <form string="Record Income" class="o_avea_wizard">
+            <form string="Record income" class="o_avea_wizard">
                 <field name="company_id" invisible="1"/>
                 <field name="available_journal_ids" invisible="1"/>
                 <field name="available_income_account_ids" invisible="1"/>

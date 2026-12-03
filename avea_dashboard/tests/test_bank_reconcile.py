@@ -394,6 +394,7 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertIn("Same as last time", inferred["booking_suggestion"])
         self.assertIn("Google", later.work_hint)
         action = later._avea_open_expense_wizard()
+        self.assertEqual(str(action["name"]), "Record expense")
         self.assertEqual(action["context"]["default_partner_id"], partner.id)
         self.assertEqual(action["context"]["default_expense_account_id"], account.id)
 

@@ -3007,7 +3007,7 @@ class AveaBankReconcileLine(models.Model):
         amount = abs(self.amount)
         if self.currency_id.compare_amounts(amount, 0.0) <= 0:
             raise UserError(_("This line is not an outgoing payment."))
-        title = self.booking_suggestion or _("Record expense")
+        title = _("Record expense")
         ctx = {
                 **self.env.context,
                 "default_bank_reconcile_line_id": self.id,
@@ -3038,7 +3038,7 @@ class AveaBankReconcileLine(models.Model):
         amount = abs(self.amount)
         if self.currency_id.compare_amounts(amount, 0.0) <= 0:
             raise UserError(_("This line is not money received."))
-        title = self.booking_suggestion or _("Record income")
+        title = _("Record income")
         ctx = {
                 **self.env.context,
                 "default_bank_reconcile_line_id": self.id,

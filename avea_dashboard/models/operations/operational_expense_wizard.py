@@ -3,7 +3,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools.misc import formatLang
 
 from .bank_reconcile_booking_rules import AveaBankReconcileBookingRules
-from .withdraw_cash_wizard import SALARY_WAGES_ACCOUNT_CODE
+from .withdraw_cash_wizard import OWNER_DRAWING_ACCOUNT_CODE, SALARY_WAGES_ACCOUNT_CODE
 
 
 class AveaOperationalExpenseWizard(models.TransientModel):
@@ -13,8 +13,9 @@ class AveaOperationalExpenseWizard(models.TransientModel):
     partner_id = fields.Many2one(
         "res.partner",
         string="Paid to",
-        required=True,
     )
+    is_drawings = fields.Boolean(compute="_compute_is_drawings")
+    account_hint = fields.Char(compute="_compute_account_hint")
     what_for = fields.Selection(
         selection="_selection_what_for",
         string="What is this?",
@@ -112,6 +113,31 @@ class AveaOperationalExpenseWizard(models.TransientModel):
             wizard.available_journal_ids = (
                 company._avea_expense_journals() if company else False
             )
+
+    @api.depends("expense_account_id")
+    def _compute_is_drawings(self):
+        for wizard in self:
+            wizard.is_drawings = wizard._avea_is_drawings_account(
+                wizard.expense_account_id
+            )
+
+    @api.depends("is_drawings")
+    def _compute_account_hint(self):
+        for wizard in self:
+            if wizard.is_drawings:
+                wizard.account_hint = _(
+                    "Owner drawings — say who in the description if needed."
+                )
+            else:
+                wizard.account_hint = False
+
+    @api.model
+    def _avea_is_drawings_account(self, account):
+        if not account:
+            return False
+        if account.code == OWNER_DRAWING_ACCOUNT_CODE:
+            return True
+        return "drawing" in (account.name or "").lower()
 
     @api.depends("company_id")
     def _compute_available_expense_account_ids(self):
@@ -284,15 +310,18 @@ class AveaOperationalExpenseWizard(models.TransientModel):
 
     def action_record_expense(self):
         self.ensure_one()
-        self._avea_resolve_partner()
-        if self._avea_is_staff_pay():
-            self.env["res.users"]._avea_check_employee_access()
-            statement_line = self._avea_post_staff_pay()
+        if self._avea_is_drawings_account(self.expense_account_id):
+            statement_line = self._avea_post_drawings()
         else:
-            if not self.expense_account_id:
-                raise UserError(_("Select what the money was spent on."))
-            bill = self._avea_create_vendor_bill()
-            statement_line = self._avea_pay_bill(bill)
+            self._avea_resolve_partner()
+            if self._avea_is_staff_pay():
+                self.env["res.users"]._avea_check_employee_access()
+                statement_line = self._avea_post_staff_pay()
+            else:
+                if not self.expense_account_id:
+                    raise UserError(_("Select what the money was spent on."))
+                bill = self._avea_create_vendor_bill()
+                statement_line = self._avea_pay_bill(bill)
         self._avea_remember_bank_booking()
         if self.bank_reconcile_line_id:
             return self.bank_reconcile_line_id._avea_after_booked(statement_line)
@@ -316,9 +345,40 @@ class AveaOperationalExpenseWizard(models.TransientModel):
             import_action="expense",
         )
 
+    def _avea_post_drawings(self):
+        self.ensure_one()
+        journal = self._avea_payment_journal()
+        partner = self.partner_id or self.company_id.partner_id
+        statement_line = (
+            self.env["account.bank.statement.line"]
+            .sudo()
+            .with_context(no_retrieve_partner=True)
+            .create(
+                {
+                    "journal_id": journal.id,
+                    "amount": -self.amount,
+                    "date": self.expense_date,
+                    "payment_ref": (self.description or _("Drawings"))[:255],
+                    "partner_id": partner.id if partner else False,
+                    "counterpart_account_id": self.expense_account_id.id,
+                }
+            )
+        )
+        if statement_line.move_id:
+            statement_line.move_id.sudo().write(
+                {
+                    "narration": _(
+                        "Recorded from Avea as drawings. Not a shop expense."
+                    ),
+                }
+            )
+        return statement_line
+
     def _avea_resolve_partner(self):
         """Flag the payee as an employee or supplier before posting."""
         self.ensure_one()
+        if self._avea_is_drawings_account(self.expense_account_id):
+            return self.partner_id or self.company_id.partner_id
         partner = self.partner_id
         if not partner:
             if self._avea_is_staff_pay():
@@ -561,7 +621,11 @@ class AveaOperationalExpenseWizard(models.TransientModel):
                 "message": _(
                     "%(description)s for %(supplier)s has been recorded.",
                     description=self.description or self._avea_staff_pay_kind() or _("Expense"),
-                    supplier=self.partner_id.display_name,
+                    supplier=(
+                        self.partner_id.display_name
+                        if self.partner_id
+                        else _("drawings")
+                    ),
                 ),
                 "type": "success",
                 "next": {"type": "ir.actions.act_window_close"},
