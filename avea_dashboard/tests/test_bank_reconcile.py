@@ -410,7 +410,7 @@ Date Description Amount Balance Accrued Bank Charges
         wizard = self.env["avea.operational.expense.wizard"].new(
             {"company_id": self.env.company.id}
         )
-        self.assertIn(drawings, wizard.available_expense_account_ids)
+        self.assertIn(drawings.id, wizard.available_expense_account_ids.ids)
 
     def test_income_wizard_lists_drawings(self):
         drawings = self.env["account.account"].search(
@@ -425,7 +425,7 @@ Date Description Amount Balance Accrued Bank Charges
         wizard = self.env["avea.operational.income.wizard"].new(
             {"company_id": self.env.company.id}
         )
-        self.assertIn(drawings, wizard.available_income_account_ids)
+        self.assertIn(drawings.id, wizard.available_income_account_ids.ids)
 
     def test_parse_statement_csv_and_read_lines(self):
         journal = self.env["account.journal"].search(
