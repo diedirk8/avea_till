@@ -22,6 +22,9 @@ _BOOK_MATCH_GRACE_DAYS = 45
 _MATCH_NEAR_TOLERANCE = 0.05
 # User-confirmed Match may write off up to a rand (Akwa 62c stays manual).
 _MATCH_MANUAL_NEAR_TOLERANCE = 1.00
+# ADT often credits less than the Transfer Money taken from Cash Safe.
+_CASH_DEPOSIT_FEE_RATIO = 0.20
+_CASH_DEPOSIT_FEE_MAX = 2000.0
 # Customer EFT / Mr D: bank date vs till sale or session close.
 _POS_EFT_GRACE_DAYS = 7
 # Mr D (and similar) keep a commission. Only when the bank names the platform.
@@ -2329,8 +2332,9 @@ class AveaBankReconcileLine(models.Model):
             )
         return _(
             "Transfer Money already put %(book)s on this bank on %(date)s (%(ref)s). "
-            "This statement line is %(bank)s — Match if it is the same deposit. "
-            "Do not Record as income unless that transfer is something else.",
+            "This statement line is %(bank)s — Match/Accept that transfer and "
+            "the difference posts as a cash-deposit fee. Do not Record as income "
+            "unless that transfer is something else.",
             book=book,
             date=format_date(self.env, line.date),
             ref=line.payment_ref or "",
@@ -2362,27 +2366,85 @@ class AveaBankReconcileLine(models.Model):
         if not self.statement_line_id:
             self.match_locked = False
             return
-        if not self._avea_amounts_equal(self.statement_line_id.amount):
-            if self._avea_amounts_near(
-                self.statement_line_id.amount, _MATCH_MANUAL_NEAR_TOLERANCE
-            ):
-                score, hint = self._avea_score_candidate(self.statement_line_id)
-                self.match_confidence = score or _MATCH_SUGGEST
-                self.match_hint = hint or _("amount close — Accept to write off rounding")
-                self.match_state = "possible"
-                self.match_locked = True
-                return
-            self.match_state = "unmatched"
-            self.match_confidence = 0.0
-            self.match_hint = _("Amount differs — choose a book entry with the same amount.")
+        self._avea_set_book_line(self.statement_line_id)
+
+    def _avea_set_book_line(self, st_line):
+        """Attach a book entry. Amount gaps on cash deposits stay as a possible match."""
+        self.ensure_one()
+        self.statement_line_id = st_line
+        if not st_line:
             self.match_locked = False
-            self.statement_line_id = False
             return
-        score, hint = self._avea_score_candidate(self.statement_line_id)
-        self.match_confidence = score
-        self.match_hint = hint
-        self.match_state = "matched"
-        self.match_locked = True
+        if self._avea_amounts_equal(st_line.amount):
+            score, hint = self._avea_score_candidate(st_line)
+            self.match_confidence = score
+            self.match_hint = hint
+            self.match_state = "matched"
+            self.match_locked = True
+            return
+        if self._avea_amounts_near(
+            st_line.amount, _MATCH_MANUAL_NEAR_TOLERANCE
+        ) or self._avea_cash_deposit_difference_allowed(st_line):
+            score, hint = self._avea_score_candidate(st_line)
+            self.match_confidence = score or _MATCH_SUGGEST
+            if self._avea_cash_deposit_difference_allowed(st_line):
+                currency = self.currency_id or self.env.company.currency_id
+                gap = formatLang(
+                    self.env,
+                    abs((self.amount or 0.0) - (st_line.amount or 0.0)),
+                    currency_obj=currency,
+                )
+                self.match_hint = hint or _(
+                    "Cash deposit vs Transfer Money — %(gap)s difference. "
+                    "Accept to post that as a cash-deposit fee.",
+                    gap=gap,
+                )
+            else:
+                self.match_hint = hint or _(
+                    "amount close — Accept to write off rounding"
+                )
+            self.match_state = "possible"
+            self.match_locked = True
+            return
+        self.match_state = "unmatched"
+        self.match_confidence = 0.0
+        self.match_hint = _("Amount differs — choose a book entry with the same amount.")
+        self.match_locked = False
+        self.statement_line_id = False
+
+    def _avea_is_liquidity_transfer_line(self, st_line):
+        transfer_account = (
+            self.company_id.transfer_account_id
+            or self.env.company.transfer_account_id
+        )
+        if not transfer_account or not st_line:
+            return False
+        return bool(
+            st_line.move_id.line_ids.filtered(
+                lambda aml: aml.account_id == transfer_account
+            )
+        )
+
+    def _avea_cash_deposit_difference_allowed(self, st_line_or_amount):
+        """ADT often banks less than the Transfer Money taken from Cash Safe."""
+        self.ensure_one()
+        if self._avea_infer_booking().get("import_action") != "transfer":
+            return False
+        if hasattr(st_line_or_amount, "amount"):
+            if not self._avea_is_liquidity_transfer_line(st_line_or_amount):
+                return False
+            other_amount = st_line_or_amount.amount
+        else:
+            other_amount = st_line_or_amount
+        currency = self.currency_id or self.env.company.currency_id
+        if currency.compare_amounts(self.amount or 0.0, 0.0) == 0:
+            return False
+        if (self.amount >= 0.0) != ((other_amount or 0.0) >= 0.0):
+            return False
+        gap = abs((self.amount or 0.0) - (other_amount or 0.0))
+        bank = abs(self.amount or 0.0)
+        cap = min(bank * _CASH_DEPOSIT_FEE_RATIO, _CASH_DEPOSIT_FEE_MAX)
+        return gap <= cap + 1e-9
 
     def _avea_amounts_equal(self, other_amount):
         self.ensure_one()
@@ -2469,8 +2531,20 @@ class AveaBankReconcileLine(models.Model):
         self.ensure_one()
         exact = self._avea_amounts_equal(candidate.amount)
         near = self._avea_amounts_near(candidate.amount, _MATCH_NEAR_TOLERANCE)
-        if not exact and not near:
+        cash_fee = self._avea_cash_deposit_difference_allowed(candidate)
+        if not exact and not near and not cash_fee:
             return 0.0, ""
+        if cash_fee and not exact and not near:
+            score = _MATCH_SUGGEST
+            hints = [_("Transfer Money"), _("cash deposit difference")]
+            move_date = candidate.date or candidate.move_id.date
+            if move_date == self.bank_date:
+                score += 5.0
+                hints.append(_("date"))
+            elif move_date and self.bank_date and abs((move_date - self.bank_date).days) <= 3:
+                score += 2.0
+                hints.append(_("near date"))
+            return min(score, _MATCH_AUTO - 1.0), ", ".join(hints)
         name_ok, name_hint = self._avea_name_match(candidate)
         move_date = candidate.date or candidate.move_id.date
         if not exact:
@@ -2579,16 +2653,19 @@ class AveaBankReconcileLine(models.Model):
                 partner=st_line.partner_id,
             )
 
-    def _avea_rounding_account(self, more_out):
+    def _avea_rounding_account(self, more_out, cash_deposit_fee=False):
         self.ensure_one()
+        fee_account = self.env["avea.bank.reconcile.apply"]._avea_fee_account(
+            self.company_id or self.env.company
+        )
+        if cash_deposit_fee and fee_account:
+            return fee_account
         journal = self.journal_id
         if more_out and journal.loss_account_id:
             return journal.loss_account_id
         if not more_out and journal.profit_account_id:
             return journal.profit_account_id
-        return self.env["avea.bank.reconcile.apply"]._avea_fee_account(
-            self.company_id or self.env.company
-        ) or self.env["account.account"].sudo().search(
+        return fee_account or self.env["account.account"].sudo().search(
             [
                 ("company_ids", "in", (self.company_id or self.env.company).id),
                 ("account_type", "in", ("expense", "expense_other")),
@@ -2597,20 +2674,24 @@ class AveaBankReconcileLine(models.Model):
         )
 
     def _avea_apply_rounding_writeoff(self, st_line):
-        """Post a small bank rounding entry so the recon still balances."""
+        """Post the bank vs book difference so the recon still balances."""
         self.ensure_one()
         currency = self.currency_id or self.env.company.currency_id
         delta = currency.round((self.amount or 0.0) - (st_line.amount or 0.0))
         if currency.is_zero(delta):
             return self.env["account.move"]
-        if abs(delta) > _MATCH_MANUAL_NEAR_TOLERANCE + 1e-9:
+        cash_deposit_fee = self._avea_cash_deposit_difference_allowed(st_line)
+        max_gap = abs(delta) if cash_deposit_fee else _MATCH_MANUAL_NEAR_TOLERANCE
+        if abs(delta) > max_gap + 1e-9:
             raise UserError(
                 _("The book amount must be the same as the statement amount.")
             )
         if self.writeoff_move_id:
             return self.writeoff_move_id
         bank_account = self.journal_id.default_account_id
-        rounding_account = self._avea_rounding_account(more_out=delta < 0)
+        rounding_account = self._avea_rounding_account(
+            more_out=delta < 0, cash_deposit_fee=cash_deposit_fee
+        )
         if not bank_account or not rounding_account:
             raise UserError(
                 _("Set a rounding or bank-charge account before writing off cents.")
@@ -2627,6 +2708,11 @@ class AveaBankReconcileLine(models.Model):
         else:
             bank_debit, bank_credit = abs_delta, 0.0
             round_debit, round_credit = 0.0, abs_delta
+        label = (
+            _("Cash deposit difference")
+            if cash_deposit_fee
+            else _("Bank rounding")
+        )
         move = (
             self.env["account.move"]
             .sudo()
@@ -2634,11 +2720,11 @@ class AveaBankReconcileLine(models.Model):
                 {
                     "journal_id": entry_journal.id,
                     "date": self.bank_date,
-                    "ref": (_("Bank rounding: %s") % (self.description or st_line.payment_ref or ""))[:64],
+                    "ref": ("%s: %s" % (label, self.description or st_line.payment_ref or ""))[:64],
                     "line_ids": [
                         Command.create(
                             {
-                                "name": _("Bank rounding"),
+                                "name": label,
                                 "account_id": bank_account.id,
                                 "debit": bank_debit,
                                 "credit": bank_credit,
@@ -2646,7 +2732,7 @@ class AveaBankReconcileLine(models.Model):
                         ),
                         Command.create(
                             {
-                                "name": _("Bank rounding"),
+                                "name": label,
                                 "account_id": rounding_account.id,
                                 "debit": round_debit,
                                 "credit": round_credit,
@@ -2677,17 +2763,21 @@ class AveaBankReconcileLine(models.Model):
         if not st_line:
             raise UserError(_("Choose the book entry before accepting this match."))
         if not self._avea_amounts_equal(st_line.amount):
-            if not self._avea_amounts_near(st_line.amount, _MATCH_MANUAL_NEAR_TOLERANCE):
-                raise UserError(
-                    _("The book amount must be the same as the statement amount.")
-                )
-            name_ok, _hint = self._avea_name_match(st_line)
-            if not name_ok and not self._avea_amounts_near(
-                st_line.amount, _MATCH_NEAR_TOLERANCE
+            cash_deposit_fee = self._avea_cash_deposit_difference_allowed(st_line)
+            if not cash_deposit_fee and not self._avea_amounts_near(
+                st_line.amount, _MATCH_MANUAL_NEAR_TOLERANCE
             ):
                 raise UserError(
                     _("The book amount must be the same as the statement amount.")
                 )
+            if not cash_deposit_fee:
+                name_ok, _hint = self._avea_name_match(st_line)
+                if not name_ok and not self._avea_amounts_near(
+                    st_line.amount, _MATCH_NEAR_TOLERANCE
+                ):
+                    raise UserError(
+                        _("The book amount must be the same as the statement amount.")
+                    )
             self._avea_apply_rounding_writeoff(st_line)
         if st_line.avea_cleared and st_line.avea_cleared_reconciliation_id != self.reconciliation_id:
             raise UserError(_("That book entry is already cleared on another statement."))
@@ -2724,6 +2814,15 @@ class AveaBankReconcileLine(models.Model):
             if self.is_card_settlement:
                 mode = "settlement"
             elif inferred.get("import_action") == "transfer":
+                nearby = self._avea_nearby_liquidity_transfers()
+                if nearby:
+                    closest = nearby.sorted(
+                        lambda st_line: abs(
+                            (st_line.amount or 0.0) - (self.amount or 0.0)
+                        )
+                    )[:1]
+                    self._avea_set_book_line(closest)
+                    return self.reconciliation_id._avea_action_form()
                 mode = "transfer"
             else:
                 mode = "match"

@@ -819,6 +819,40 @@ Date Description Amount Balance Accrued Bank Charges
         with self.assertRaises(UserError):
             line.action_open_booking_wizard()
 
+    def test_adt_6500_matches_7000_transfer_with_fee_writeoff(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        others = self.env.company._avea_transfer_journals() - journal
+        other = others[:1]
+        if not other or not self.env.company.transfer_account_id:
+            return
+        self.env["avea.money.transfer.wizard"].create(
+            {
+                "from_journal_id": other.id,
+                "to_journal_id": journal.id,
+                "amount": 7000.0,
+                "transfer_date": "2099-07-18",
+                "reference": "Bank ATM",
+                "company_id": self.env.company.id,
+            }
+        )._avea_post_transfer()
+        line = self._reconcile_line(journal, 6500.0, "ADT Cash Deposit Bethlehem")
+        line.reconciliation_id._avea_match_lines()
+        line.invalidate_recordset()
+        self.assertEqual(line.match_state, "possible")
+        self.assertTrue(line.statement_line_id)
+        self.assertAlmostEqual(line.statement_line_id.amount, 7000.0, places=2)
+        line._avea_accept_match()
+        self.assertEqual(line.match_state, "matched")
+        self.assertTrue(line.writeoff_move_id)
+        self.assertAlmostEqual(line.writeoff_amount, -500.0, places=2)
+        self.assertIn(
+            "cash deposit",
+            (line.writeoff_move_id.ref or "").lower()
+            + " ".join(line.writeoff_move_id.line_ids.mapped("name")).lower(),
+        )
+
     def test_income_record_can_post_to_drawings(self):
         journal = self._bank_journal()
         drawings = self.env["account.account"].search(
