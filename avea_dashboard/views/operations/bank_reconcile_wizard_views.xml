@@ -82,21 +82,17 @@
                 <field name="match_work_rank" column_invisible="True"/>
                 <field name="journal_id" column_invisible="True"/>
                 <field name="bank_date" width="76px"/>
-                <field name="description" width="22%"/>
+                <field name="description"/>
                 <field name="reference" optional="hide"/>
                 <field name="amount" widget="monetary" optional="hide"/>
                 <field name="amount_spent_display" class="o_avea_bank_money"/>
                 <field name="amount_received_display" class="o_avea_bank_money"/>
                 <field name="is_card_settlement" column_invisible="True"/>
-                <field name="match_state" string="Status" widget="badge" readonly="1"
-                    decoration-success="match_state == 'matched'"
-                    decoration-info="match_state == 'possible'"
-                    decoration-warning="match_state == 'unmatched'"
-                    decoration-muted="match_state in ('imported', 'skipped')"/>
-                <field name="work_hint" string="What to do" width="38%" readonly="1"/>
-                <field name="match_confidence" string="Match %" optional="hide"/>
+                <field name="match_state" column_invisible="True"/>
+                <field name="work_hint" column_invisible="True"/>
+                <field name="match_confidence" column_invisible="True"/>
                 <field name="book_match_summary" optional="hide" readonly="1"/>
-                <field name="booking_suggestion" optional="hide" readonly="1"/>
+                <field name="booking_suggestion" column_invisible="True"/>
                 <field name="suggested_expense_account_id" column_invisible="True"/>
                 <field name="suggested_income_account_id" column_invisible="True"/>
                 <field name="statement_line_id" optional="hide"
@@ -105,7 +101,7 @@
                 <field name="match_locked" column_invisible="True"/>
                 <field name="has_supplier_payment_counterpart" column_invisible="True"/>
                 <field name="has_pos_receipt_counterpart" column_invisible="True"/>
-                <field name="import_action" optional="hide"/>
+                <field name="import_action" column_invisible="True"/>
                 <button
                     name="action_accept_line_match"
                     type="object"
@@ -516,13 +512,6 @@
 
                     <notebook invisible="state not in ('in_progress', 'done')">
                         <page string="Bank statement" name="bank_lines">
-                            <p class="text-muted o_avea_bank_recon_hint" invisible="state == 'done'">
-                                Each row is one bank line.
-                                <strong>Record</strong> creates the expense or income.
-                                <strong>Match</strong> links an invoice, a bill, or a transfer.
-                                <strong>Settle</strong> is one Capitec or Yoco deposit — prefer
-                                <strong>Settle card batches</strong> when the machine files are attached.
-                            </p>
                             <div class="o_avea_bank_recon_filters" invisible="state != 'in_progress'">
                                 <span class="o_avea_workspace_info_label">Show</span>
                                 <field name="line_filter" nolabel="1" widget="radio" options="{'horizontal': true}"/>
@@ -560,21 +549,17 @@
                                     <field name="match_work_rank" column_invisible="True"/>
                                     <field name="journal_id" column_invisible="True"/>
                                     <field name="bank_date" width="76px"/>
-                                    <field name="description" width="22%"/>
+                                    <field name="description"/>
                                     <field name="reference" optional="hide"/>
                                     <field name="amount" widget="monetary" optional="hide"/>
                                     <field name="amount_spent_display" class="o_avea_bank_money"/>
                                     <field name="amount_received_display" class="o_avea_bank_money"/>
                                     <field name="is_card_settlement" column_invisible="True"/>
-                                    <field name="match_state" string="Status" widget="badge" readonly="1"
-                                        decoration-success="match_state == 'matched'"
-                                        decoration-info="match_state == 'possible'"
-                                        decoration-warning="match_state == 'unmatched'"
-                                        decoration-muted="match_state in ('imported', 'skipped')"/>
-                                    <field name="work_hint" string="What to do" width="38%" readonly="1"/>
-                                    <field name="match_confidence" string="Match %" optional="hide"/>
+                                    <field name="match_state" column_invisible="True"/>
+                                    <field name="work_hint" column_invisible="True"/>
+                                    <field name="match_confidence" column_invisible="True"/>
                                     <field name="book_match_summary" optional="hide" readonly="1"/>
-                                    <field name="booking_suggestion" optional="hide" readonly="1"/>
+                                    <field name="booking_suggestion" column_invisible="True"/>
                                     <field name="suggested_expense_account_id" column_invisible="True"/>
                                     <field name="suggested_income_account_id" column_invisible="True"/>
                                     <field name="statement_line_id" optional="hide"
@@ -582,7 +567,7 @@
                                     <field name="match_locked" column_invisible="True"/>
                                     <field name="has_supplier_payment_counterpart" column_invisible="True"/>
                                     <field name="has_pos_receipt_counterpart" column_invisible="True"/>
-                                    <field name="import_action" optional="hide"/>
+                                    <field name="import_action" column_invisible="True"/>
                                     <button
                                         name="action_accept_line_match"
                                         type="object"

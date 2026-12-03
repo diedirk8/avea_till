@@ -41,11 +41,6 @@
         max-width: none;
     }
 
-    .o_avea_bank_recon_hint {
-        margin-bottom: 0.75rem;
-        max-width: 62rem;
-    }
-
     .o_avea_bank_recon_next {
         align-items: flex-start;
         background: #f0fdfa;
@@ -214,25 +209,11 @@
                 }
 
                 th[data-name="description"],
-                td[name="description"] {
-                    width: 22%;
-                }
-
-                th[data-name="work_hint"],
-                td[name="work_hint"] {
-                    width: 38%;
-                }
-
-                th[data-name="description"],
                 td[name="description"],
-                td.o_data_cell[name="description"],
-                th[data-name="work_hint"],
-                td[name="work_hint"],
-                td.o_data_cell[name="work_hint"],
-                th[data-name="booking_suggestion"],
-                td[name="booking_suggestion"] {
+                td.o_data_cell[name="description"] {
                     overflow: hidden;
                     white-space: normal !important;
+                    width: auto;
 
                     > div,
                     > .d-flex {
@@ -274,20 +255,6 @@
                     text-align: right;
                     white-space: nowrap;
                     width: 6.1rem;
-                }
-
-                th[data-name="match_state"],
-                td[name="match_state"] {
-                    overflow: visible;
-                    white-space: nowrap;
-                    width: 6.75rem;
-
-                    .badge,
-                    .o_tag,
-                    .o_field_badge {
-                        overflow: visible;
-                        text-overflow: clip;
-                    }
                 }
 
                 td.o_list_button,
