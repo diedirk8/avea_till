@@ -81,8 +81,8 @@
                 <field name="sequence" column_invisible="True"/>
                 <field name="match_work_rank" column_invisible="True"/>
                 <field name="journal_id" column_invisible="True"/>
-                <field name="bank_date" width="76px"/>
-                <field name="description"/>
+                <field name="bank_date" width="84px"/>
+                <field name="description" width="52%"/>
                 <field name="reference" optional="hide"/>
                 <field name="amount" widget="monetary" optional="hide"/>
                 <field name="amount_spent_display" class="o_avea_bank_money"/>
@@ -548,8 +548,8 @@
                                     <field name="sequence" column_invisible="True"/>
                                     <field name="match_work_rank" column_invisible="True"/>
                                     <field name="journal_id" column_invisible="True"/>
-                                    <field name="bank_date" width="76px"/>
-                                    <field name="description"/>
+                                    <field name="bank_date" width="84px"/>
+                                    <field name="description" width="52%"/>
                                     <field name="reference" optional="hide"/>
                                     <field name="amount" widget="monetary" optional="hide"/>
                                     <field name="amount_spent_display" class="o_avea_bank_money"/>
