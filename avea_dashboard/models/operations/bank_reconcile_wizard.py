@@ -1963,6 +1963,14 @@ class AveaBankReconcileLine(models.Model):
         string="What to do",
         compute="_compute_work_hint",
     )
+    advice_summary = fields.Text(
+        string="Summary",
+        compute="_compute_advice",
+    )
+    advice_suggestion = fields.Text(
+        string="Suggested",
+        compute="_compute_advice",
+    )
     import_action = fields.Selection(
         selection=[
             ("expense", "Record expense"),
@@ -2134,6 +2142,64 @@ class AveaBankReconcileLine(models.Model):
                 line.work_hint = nearby or _(
                     "Record the expense or income, or Match an existing entry"
                 )
+
+    @api.depends(
+        "bank_date",
+        "description",
+        "reference",
+        "amount",
+        "match_state",
+        "work_hint",
+        "booking_suggestion",
+        "book_match_summary",
+        "amount_spent_display",
+        "amount_received_display",
+    )
+    def _compute_advice(self):
+        for line in self:
+            date_s = format_date(line.env, line.bank_date) if line.bank_date else ""
+            if line.amount_received_display:
+                money = _("Received %(amount)s", amount=line.amount_received_display)
+            elif line.amount_spent_display:
+                money = _("Spent %(amount)s", amount=line.amount_spent_display)
+            else:
+                money = ""
+            state = {
+                "unmatched": _("Unmatched"),
+                "possible": _("Possible match"),
+                "matched": _("Matched"),
+                "imported": _("Imported"),
+                "skipped": _("Skipped"),
+            }.get(line.match_state) or ""
+            summary_parts = [
+                part
+                for part in [
+                    date_s,
+                    line.description or "",
+                    line.reference or "",
+                    money,
+                    state,
+                ]
+                if part
+            ]
+            line.advice_summary = "\n".join(summary_parts)
+            chunks = []
+            if line.match_state == "possible" and line.book_match_summary:
+                chunks.append(line.book_match_summary)
+            if line.work_hint:
+                chunks.append(line.work_hint)
+            if (
+                line.booking_suggestion
+                and line.booking_suggestion not in " ".join(chunks)
+            ):
+                chunks.append(line.booking_suggestion)
+            seen = []
+            for chunk in chunks:
+                if chunk and chunk not in seen:
+                    seen.append(chunk)
+            line.advice_suggestion = "\n\n".join(seen) or _(
+                "Record the expense or income, or Match an existing entry."
+            )
 
     @api.depends(
         "statement_line_id",
@@ -2750,6 +2816,20 @@ class AveaBankReconcileLine(models.Model):
             }
         )
         return move
+
+    def action_open_advice(self):
+        self.ensure_one()
+        view = self.env.ref("avea_till.view_avea_bank_reconcile_line_advice_form")
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Advice"),
+            "res_model": "avea.bank.reconcile.line",
+            "res_id": self.id,
+            "view_mode": "form",
+            "views": [(view.id, "form")],
+            "view_id": view.id,
+            "target": "new",
+        }
 
     def action_accept_line_match(self):
         self.ensure_one()

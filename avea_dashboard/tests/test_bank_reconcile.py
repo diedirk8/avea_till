@@ -737,6 +737,18 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertEqual(line.statement_line_id.journal_id, journal)
         self.assertAlmostEqual(line.statement_line_id.amount, -55.0, places=2)
 
+    def test_advice_opens_summary_and_suggestion(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        line = self._reconcile_line(journal, -743.29, "POS Purchase Petstar")
+        action = line.action_open_advice()
+        self.assertEqual(action["type"], "ir.actions.act_window")
+        self.assertEqual(action["res_model"], "avea.bank.reconcile.line")
+        self.assertEqual(action["res_id"], line.id)
+        self.assertIn("Petstar", line.advice_summary or "")
+        self.assertTrue(line.advice_suggestion)
+
     def test_adt_record_is_income_when_no_transfer_exists(self):
         journal = self._bank_journal()
         if not journal:
