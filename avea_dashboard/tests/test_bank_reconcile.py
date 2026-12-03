@@ -294,8 +294,9 @@ Date Description Amount Balance Accrued Bank Charges
             bank_date="2026-09-08",
             currency=currency,
         )
-        self.assertEqual(topup["import_action"], "director")
-        self.assertIn("director account", (topup["booking_suggestion"] or "").lower())
+        self.assertEqual(topup["import_action"], "income")
+        self.assertIn("drawing", (topup["booking_suggestion"] or "").lower())
+        self.assertFalse(topup.get("suggested_income_account_id"))
         truncated = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -305,7 +306,7 @@ Date Description Amount Balance Accrued Bank Charges
             bank_date="2026-09-08",
             currency=currency,
         )
-        self.assertEqual(truncated["import_action"], "director")
+        self.assertEqual(truncated["import_action"], "income")
         drawing = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -315,8 +316,8 @@ Date Description Amount Balance Accrued Bank Charges
             bank_date="2026-09-09",
             currency=currency,
         )
-        self.assertEqual(drawing["import_action"], "director")
-        self.assertIn("director account", (drawing["booking_suggestion"] or "").lower())
+        self.assertEqual(drawing["import_action"], "expense")
+        self.assertIn("drawing", (drawing["booking_suggestion"] or "").lower())
         customer = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -410,6 +411,21 @@ Date Description Amount Balance Accrued Bank Charges
             {"company_id": self.env.company.id}
         )
         self.assertIn(drawings, wizard.available_expense_account_ids)
+
+    def test_income_wizard_lists_drawings(self):
+        drawings = self.env["account.account"].search(
+            [
+                ("code", "=", "300070"),
+                ("company_ids", "in", self.env.company.id),
+            ],
+            limit=1,
+        )
+        if not drawings:
+            return
+        wizard = self.env["avea.operational.income.wizard"].new(
+            {"company_id": self.env.company.id}
+        )
+        self.assertIn(drawings, wizard.available_income_account_ids)
 
     def test_parse_statement_csv_and_read_lines(self):
         journal = self.env["account.journal"].search(
@@ -615,6 +631,7 @@ Date Description Amount Balance Accrued Bank Charges
                 "amount": amount,
             }
         )
+        line._avea_apply_booking_suggestion()
         return line
 
     def test_match_open_vendor_bill(self):
@@ -798,7 +815,7 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertIn("4100", digits)
         self.assertIn("3850", digits)
 
-    def test_director_topup_and_withdrawal_post_to_chosen_account(self):
+    def test_income_record_can_post_to_drawings(self):
         journal = self._bank_journal()
         drawings = self.env["account.account"].search(
             [
@@ -807,101 +824,66 @@ Date Description Amount Balance Accrued Bank Charges
             ],
             limit=1,
         )
-        loans = self.env["account.account"].search(
-            [
-                ("code", "=", "300080"),
-                ("company_ids", "in", self.env.company.id),
-            ],
-            limit=1,
-        )
         if not journal or not drawings:
             return
         line = self._reconcile_line(
-            journal, 2300.0, "FNB App Payment From DL Visagie"
+            journal, 50.0, "FNB App Payment From DL Visagie"
         )
         action = line.action_open_booking_wizard()
-        self.assertEqual(action["res_model"], "avea.director.bank.wizard")
-        defaults = (
-            self.env["avea.director.bank.wizard"]
-            .with_context(**action["context"])
-            .default_get(
-                [
-                    "account_id",
-                    "bank_reconcile_line_id",
-                    "company_id",
-                    "journal_id",
-                ]
-            )
-        )
-        wizard = self.env["avea.director.bank.wizard"].create(
+        self.assertEqual(action["res_model"], "avea.operational.income.wizard")
+        self.assertFalse(action["context"].get("default_income_account_id"))
+        wizard = self.env["avea.operational.income.wizard"].create(
             {
                 "bank_reconcile_line_id": line.id,
-                "inbound": True,
-                "amount": 2300.0,
-                "movement_date": line.bank_date,
-                "description": line.description,
-                "journal_id": journal.id,
+                "amount": 50.0,
+                "income_date": line.bank_date,
+                "description": "DL Visagie top-up",
+                "received_in_journal_id": journal.id,
                 "company_id": self.env.company.id,
-                "account_id": drawings.id,
+                "income_account_id": drawings.id,
             }
         )
-        self.assertIn(drawings, wizard.available_account_ids)
-        if loans:
-            self.assertIn(loans, wizard.available_account_ids)
-            self.assertFalse(defaults.get("account_id"))
-        wizard.action_save()
+        self.assertIn(drawings, wizard.available_income_account_ids)
+        self.assertTrue(wizard.is_drawings)
+        wizard.action_record_income()
         self.assertEqual(line.match_state, "matched")
-        self.assertAlmostEqual(line.statement_line_id.amount, 2300.0, places=2)
+        self.assertAlmostEqual(line.statement_line_id.amount, 50.0, places=2)
         counterpart = line.statement_line_id.move_id.line_ids.filtered(
             lambda aml: aml.account_id == drawings
         )
         self.assertTrue(counterpart)
-        self.assertAlmostEqual(counterpart.credit, 2300.0, places=2)
-
-        if loans:
-            loan_line = self._reconcile_line(
-                journal, 50.0, "FNB App Payment From Other Director"
+        self.assertAlmostEqual(counterpart.credit, 50.0, places=2)
+        self.assertFalse(
+            self.env["account.move"].search(
+                [
+                    ("move_type", "=", "out_invoice"),
+                    ("invoice_origin", "=", "Avea Operational Income"),
+                    ("ref", "=", line.reference),
+                ]
             )
-            self.env["avea.director.bank.wizard"].create(
-                {
-                    "bank_reconcile_line_id": loan_line.id,
-                    "inbound": True,
-                    "amount": 50.0,
-                    "movement_date": loan_line.bank_date,
-                    "description": loan_line.description,
-                    "journal_id": journal.id,
-                    "company_id": self.env.company.id,
-                    "account_id": loans.id,
-                }
-            ).action_save()
-            loan_counterpart = loan_line.statement_line_id.move_id.line_ids.filtered(
-                lambda aml: aml.account_id == loans
-            )
-            self.assertTrue(loan_counterpart)
-            self.assertAlmostEqual(loan_counterpart.credit, 50.0, places=2)
+        )
 
-        out_line = self._reconcile_line(journal, -2500.0, "FNB App Payment To Dlv")
-        out_action = out_line.action_open_booking_wizard()
-        self.assertEqual(out_action["res_model"], "avea.director.bank.wizard")
-        self.env["avea.director.bank.wizard"].create(
+        other = self._reconcile_line(
+            journal, 80.0, "FNB App Payment From Another Owner"
+        )
+        other_action = other.action_open_booking_wizard()
+        self.assertEqual(other_action["res_model"], "avea.operational.income.wizard")
+        self.env["avea.operational.income.wizard"].create(
             {
-                "bank_reconcile_line_id": out_line.id,
-                "inbound": False,
-                "amount": 2500.0,
-                "movement_date": out_line.bank_date,
-                "description": out_line.description,
-                "journal_id": journal.id,
+                "bank_reconcile_line_id": other.id,
+                "amount": 80.0,
+                "income_date": other.bank_date,
+                "description": "Another owner",
+                "received_in_journal_id": journal.id,
                 "company_id": self.env.company.id,
-                "account_id": drawings.id,
+                "income_account_id": drawings.id,
             }
-        ).action_save()
-        self.assertEqual(out_line.match_state, "matched")
-        self.assertAlmostEqual(out_line.statement_line_id.amount, -2500.0, places=2)
-        out_counterpart = out_line.statement_line_id.move_id.line_ids.filtered(
+        ).action_record_income()
+        other_counterpart = other.statement_line_id.move_id.line_ids.filtered(
             lambda aml: aml.account_id == drawings
         )
-        self.assertTrue(out_counterpart)
-        self.assertAlmostEqual(out_counterpart.debit, 2500.0, places=2)
+        self.assertTrue(other_counterpart)
+        self.assertAlmostEqual(other_counterpart.credit, 80.0, places=2)
 
     def test_parse_yoco_csv_skips_sep_and_includes_capital(self):
         content = """sep=,

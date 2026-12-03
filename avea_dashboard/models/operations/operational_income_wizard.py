@@ -2,6 +2,7 @@ from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from .bank_reconcile_booking_rules import AveaBankReconcileBookingRules
+from .withdraw_cash_wizard import OWNER_DRAWING_ACCOUNT_CODE
 
 
 class AveaOperationalIncomeWizard(models.TransientModel):
@@ -11,7 +12,6 @@ class AveaOperationalIncomeWizard(models.TransientModel):
     partner_id = fields.Many2one(
         "res.partner",
         string="Customer",
-        required=True,
     )
     income_date = fields.Date(
         string="Date",
@@ -21,13 +21,17 @@ class AveaOperationalIncomeWizard(models.TransientModel):
     document_ref = fields.Char(string="Document Reference")
     income_account_id = fields.Many2one(
         "account.account",
-        string="Income Account",
+        string="Account",
         required=True,
-        domain=(
-            "[('active', '=', True), "
-            "('account_type', 'in', ('income', 'income_other'))]"
-        ),
+        domain="[('id', 'in', available_income_account_ids)]",
+        help="Sales or other income. Choose Drawings when a director is putting money into the shop.",
     )
+    available_income_account_ids = fields.Many2many(
+        "account.account",
+        compute="_compute_available_income_account_ids",
+    )
+    is_drawings = fields.Boolean(compute="_compute_is_drawings")
+    account_hint = fields.Char(compute="_compute_account_hint")
     description = fields.Char(string="Description", required=True)
     amount = fields.Monetary(
         string="Amount",
@@ -60,13 +64,52 @@ class AveaOperationalIncomeWizard(models.TransientModel):
         ondelete="set null",
     )
 
-    @api.depends("company_id")
+    @api.depends("company_id", "bank_reconcile_line_id", "bank_reconcile_line_id.journal_id")
     def _compute_available_journal_ids(self):
         for wizard in self:
             company = wizard.company_id
-            wizard.available_journal_ids = (
-                company._avea_expense_journals() if company else False
+            journals = (
+                company._avea_expense_journals()
+                if company
+                else self.env["account.journal"]
             )
+            if wizard.bank_reconcile_line_id.journal_id:
+                journals |= wizard.bank_reconcile_line_id.journal_id
+            wizard.available_journal_ids = journals
+
+    @api.depends("company_id")
+    def _compute_available_income_account_ids(self):
+        Account = self.env["account.account"]
+        for wizard in self:
+            company = wizard.company_id or self.env.company
+            wizard.available_income_account_ids = Account.search(
+                AveaBankReconcileBookingRules.income_account_domain(company)
+            )
+
+    @api.depends("income_account_id")
+    def _compute_is_drawings(self):
+        for wizard in self:
+            wizard.is_drawings = wizard._avea_is_drawings_account(
+                wizard.income_account_id
+            )
+
+    @api.depends("is_drawings")
+    def _compute_account_hint(self):
+        for wizard in self:
+            if wizard.is_drawings:
+                wizard.account_hint = _(
+                    "This is not a sale. Put whose money it is in the description."
+                )
+            else:
+                wizard.account_hint = False
+
+    @api.model
+    def _avea_is_drawings_account(self, account):
+        if not account:
+            return False
+        if account.code == OWNER_DRAWING_ACCOUNT_CODE:
+            return True
+        return "drawing" in (account.name or "").lower()
 
     @api.constrains("amount")
     def _check_amount_positive(self):
@@ -76,9 +119,12 @@ class AveaOperationalIncomeWizard(models.TransientModel):
 
     def action_record_income(self):
         self.ensure_one()
-        self._avea_resolve_customer()
-        invoice = self._avea_create_customer_invoice()
-        statement_line = self._avea_register_payment(invoice)
+        if self._avea_is_drawings_account(self.income_account_id):
+            statement_line = self._avea_post_drawings()
+        else:
+            self._avea_resolve_customer()
+            invoice = self._avea_create_customer_invoice()
+            statement_line = self._avea_register_payment(invoice)
         self._avea_remember_bank_booking()
         if self.bank_reconcile_line_id:
             return self.bank_reconcile_line_id._avea_after_booked(statement_line)
@@ -106,6 +152,37 @@ class AveaOperationalIncomeWizard(models.TransientModel):
         if partner.customer_rank < 1:
             partner.sudo().write({"customer_rank": 1})
         return partner
+
+    def _avea_post_drawings(self):
+        self.ensure_one()
+        journal = self.received_in_journal_id
+        if not journal:
+            raise UserError(_("Choose the bank account this statement line is on."))
+        partner = self.partner_id or self.company_id.partner_id
+        statement_line = (
+            self.env["account.bank.statement.line"]
+            .sudo()
+            .with_context(no_retrieve_partner=True)
+            .create(
+                {
+                    "journal_id": journal.id,
+                    "amount": self.amount,
+                    "date": self.income_date,
+                    "payment_ref": (self.description or _("Drawings"))[:255],
+                    "partner_id": partner.id if partner else False,
+                    "counterpart_account_id": self.income_account_id.id,
+                }
+            )
+        )
+        if statement_line.move_id:
+            statement_line.move_id.sudo().write(
+                {
+                    "narration": _(
+                        "Recorded from Avea as drawings. Not a sale."
+                    ),
+                }
+            )
+        return statement_line
 
     def _avea_create_customer_invoice(self):
         journal = self.env["account.journal"].search(
@@ -211,7 +288,7 @@ class AveaOperationalIncomeWizard(models.TransientModel):
                 "message": _(
                     "%(description)s for %(customer)s has been recorded.",
                     description=self.description,
-                    customer=self.partner_id.display_name,
+                    customer=self.partner_id.display_name or _("drawings"),
                 ),
                 "type": "success",
                 "next": {"type": "ir.actions.act_window_close"},

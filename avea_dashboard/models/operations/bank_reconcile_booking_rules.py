@@ -234,18 +234,6 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
                 "or Record and choose which account the cash came from"
             )
             return result
-        if cls._avea_is_director_movement(blob, description):
-            result["import_action"] = "director"
-            result["partner_role"] = "owner"
-            if currency.compare_amounts(amount, 0.0) > 0:
-                result["booking_suggestion"] = _(
-                    "Looks like a director top-up — Record and choose the director account"
-                )
-            else:
-                result["booking_suggestion"] = _(
-                    "Looks like a director withdrawal — Record and choose the director account"
-                )
-            return result
         learned = cls.recall(
             env,
             company=company,
@@ -254,25 +242,46 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
         )
         if learned:
             result["from_memory"] = True
-            result["import_action"] = learned.import_action
+            inbound = currency.compare_amounts(amount, 0.0) > 0
+            learned_action = learned.import_action
+            if learned_action == "director":
+                learned_action = "income" if inbound else "expense"
+            result["import_action"] = learned_action
             result["learned_partner_id"] = learned.partner_id.id
-            if learned.import_action == "director":
-                result["partner_role"] = "owner"
-            elif learned.import_action == "transfer":
+            if learned_action == "transfer":
                 result["partner_role"] = "transfer"
             else:
                 result["partner_role"] = (
-                    "supplier" if learned.import_action == "expense" else "customer"
+                    "supplier" if learned_action == "expense" else "customer"
                 )
             result["booking_suggestion"] = _(
                 "Same as last time: %(partner)s · %(account)s. Check, then Record.",
                 partner=learned.partner_id.display_name or _("no payee"),
                 account=learned.account_id.display_name,
             )
-            if learned.import_action == "income":
+            if learned_action == "income":
                 result["suggested_income_account_id"] = learned.account_id.id
             else:
                 result["suggested_expense_account_id"] = learned.account_id.id
+            return result
+        if cls._avea_is_director_movement(blob, description):
+            # Hint only. Record is still income/expense so they can pick Drawings
+            # themselves — do not pin the line to one director.
+            if currency.compare_amounts(amount, 0.0) > 0:
+                result["import_action"] = "income"
+                result["partner_role"] = "customer"
+                result["booking_suggestion"] = _(
+                    "Could be the owner putting money in. Record as income and "
+                    "choose Drawings if it is not a sale — put whose money it "
+                    "is in the description."
+                )
+            else:
+                result["import_action"] = "expense"
+                result["partner_role"] = "supplier"
+                result["booking_suggestion"] = _(
+                    "Could be the owner taking money out. Record and choose "
+                    "Drawings if it is not a shop expense."
+                )
             return result
 
         matched_rule = None
@@ -656,6 +665,19 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
                 "in",
                 ("expense", "expense_other", "expense_direct_cost"),
             ),
+            ("code", "=", OWNER_DRAWING_ACCOUNT_CODE),
+            ("name", "ilike", "drawing"),
+        ]
+
+    @classmethod
+    def income_account_domain(cls, company):
+        """Sales and other income, plus Drawings when a director puts money in."""
+        return [
+            ("active", "=", True),
+            ("company_ids", "in", company.id),
+            "|",
+            "|",
+            ("account_type", "in", ("income", "income_other")),
             ("code", "=", OWNER_DRAWING_ACCOUNT_CODE),
             ("name", "ilike", "drawing"),
         ]

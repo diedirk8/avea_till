@@ -2759,7 +2759,11 @@ class AveaBankReconcileLine(models.Model):
                 )
             )
         inferred = self._avea_infer_booking()
-        action = self.import_action or inferred.get("import_action")
+        suggested = inferred.get("import_action")
+        chosen = self.import_action
+        action = suggested or chosen
+        if chosen in ("director", "transfer", "income") and chosen != suggested:
+            action = chosen
         if action == "transfer":
             if self.statement_line_id or self.candidate_statement_line_ids:
                 raise UserError(
@@ -2772,7 +2776,9 @@ class AveaBankReconcileLine(models.Model):
                 )
             return self.with_context(default_mode="transfer").action_open_allocate_wizard()
         if action == "director":
-            return self._avea_open_director_wizard()
+            if self.currency_id.compare_amounts(self.amount, 0.0) > 0:
+                return self._avea_open_income_wizard()
+            return self._avea_open_expense_wizard()
         if action == "expense":
             return self._avea_open_expense_wizard()
         if action == "income":
