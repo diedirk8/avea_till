@@ -230,8 +230,10 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
             result["import_action"] = "transfer"
             result["partner_role"] = "transfer"
             result["booking_suggestion"] = _(
-                "Cash deposit — Match the Transfer Money already on this bank, "
-                "or Record and choose which account the cash came from"
+                "Cash deposit — Match Transfer Money if the cash already left "
+                "another account. If there is no transfer and the cash accounts "
+                "already balance, Record as income and choose Drawings unless "
+                "it is actually a sale."
             )
             return result
         learned = cls.recall(

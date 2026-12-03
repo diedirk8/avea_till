@@ -737,7 +737,7 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertEqual(line.statement_line_id.journal_id, journal)
         self.assertAlmostEqual(line.statement_line_id.amount, -55.0, places=2)
 
-    def test_adt_cash_deposit_opens_transfer_without_assuming_cash_safe(self):
+    def test_adt_record_is_income_when_no_transfer_exists(self):
         journal = self._bank_journal()
         if not journal:
             return
@@ -752,11 +752,13 @@ Date Description Amount Balance Accrued Bank Charges
         line = self._reconcile_line(journal, 3850.0, "ADT Cash Deposit Bethlehem")
         self.assertEqual(line._avea_infer_booking()["import_action"], "transfer")
         action = line.action_open_booking_wizard()
-        self.assertEqual(action["res_model"], "avea.bank.reconcile.apply")
-        self.assertEqual(action["context"]["default_mode"], "transfer")
+        self.assertEqual(action["res_model"], "avea.operational.income.wizard")
+        match = line.action_open_allocate_wizard()
+        self.assertEqual(match["res_model"], "avea.bank.reconcile.apply")
+        self.assertEqual(match["context"]["default_mode"], "transfer")
         wizard = (
             self.env["avea.bank.reconcile.apply"]
-            .with_context(**action["context"])
+            .with_context(**match["context"])
             .create({"reconcile_line_id": line.id})
         )
         self.assertEqual(wizard.mode, "transfer")
@@ -814,6 +816,8 @@ Date Description Amount Balance Accrued Bank Charges
         digits = "".join(ch for ch in hint if ch.isdigit())
         self.assertIn("4100", digits)
         self.assertIn("3850", digits)
+        with self.assertRaises(UserError):
+            line.action_open_booking_wizard()
 
     def test_income_record_can_post_to_drawings(self):
         journal = self._bank_journal()

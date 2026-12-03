@@ -105,8 +105,10 @@
                 </group>
                 <p class="text-muted" invisible="mode != 'transfer'">
                     Choose which company account this money moved from or to.
-                    If you already recorded Transfer Money from Cash Safe, cancel
-                    and Match that book line instead of creating another transfer.
+                    If you already recorded Transfer Money from Cash Safe, pick
+                    that book line instead of creating another transfer.
+                    If the cash accounts already balance and there is no transfer,
+                    cancel and Record as income instead.
                     The other side stays outstanding until you reconcile that account.
                 </p>
                 <footer>
