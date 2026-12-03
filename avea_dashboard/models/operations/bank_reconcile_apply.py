@@ -215,6 +215,8 @@ class AveaBankReconcileApply(models.TransientModel):
         for wizard in self:
             company = wizard.company_id
             journals = company._avea_transfer_journals() if company else self.env["account.journal"]
+            if company and company.avea_cash_safe_journal_id:
+                journals |= company.avea_cash_safe_journal_id
             wizard.available_transfer_journal_ids = journals - wizard.journal_id
 
     @api.depends("amount")
@@ -252,8 +254,27 @@ class AveaBankReconcileApply(models.TransientModel):
         if not line:
             return values
         description = (line.description or "").lower()
-        if "card settlement" in description and "mode" in (fields_list or ["mode"]):
-            values["mode"] = "settlement"
+        inferred = AveaBankReconcileBookingRules.infer(
+            self.env,
+            company=line.company_id or self.env.company,
+            description=line.description,
+            reference=line.reference,
+            amount=line.amount,
+            bank_date=line.bank_date,
+            currency=line.currency_id,
+        )
+        if "mode" in (fields_list or ["mode"]) and not values.get("mode"):
+            if inferred.get("import_action") == "transfer":
+                values["mode"] = "transfer"
+            elif "card settlement" in description:
+                values["mode"] = "settlement"
+        if (
+            values.get("mode") == "transfer"
+            or inferred.get("import_action") == "transfer"
+        ) and "transfer_journal_id" in (fields_list or ["transfer_journal_id"]):
+            safe = (line.company_id or self.env.company).avea_cash_safe_journal_id
+            if safe and safe != line.journal_id and not values.get("transfer_journal_id"):
+                values["transfer_journal_id"] = safe.id
         payout = line.merchant_payout_id
         if payout:
             if "settlement_gross" in (fields_list or ["settlement_gross"]):

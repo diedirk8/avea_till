@@ -1963,6 +1963,8 @@ class AveaBankReconcileLine(models.Model):
         selection=[
             ("expense", "Record expense"),
             ("income", "Record income"),
+            ("director", "Owner / director"),
+            ("transfer", "Transfer"),
             ("create", "Quick import (suspense)"),
             ("skip", "Skip"),
         ],
@@ -2637,6 +2639,15 @@ class AveaBankReconcileLine(models.Model):
             raise UserError(_("This statement line is already matched."))
         if self.currency_id.is_zero(self.amount):
             raise UserError(_("This statement line has no amount."))
+        inferred = self._avea_infer_booking()
+        mode = self.env.context.get("default_mode")
+        if not mode:
+            if self.is_card_settlement:
+                mode = "settlement"
+            elif inferred.get("import_action") == "transfer":
+                mode = "transfer"
+            else:
+                mode = "match"
         return {
             "type": "ir.actions.act_window",
             "name": _("Match this bank line"),
@@ -2645,7 +2656,7 @@ class AveaBankReconcileLine(models.Model):
             "target": "new",
             "context": {
                 "default_reconcile_line_id": self.id,
-                "default_mode": "settlement" if self.is_card_settlement else "match",
+                "default_mode": mode,
             },
         }
 
@@ -2668,7 +2679,12 @@ class AveaBankReconcileLine(models.Model):
                     "sale twice."
                 )
             )
-        action = self.import_action
+        inferred = self._avea_infer_booking()
+        action = inferred.get("import_action") or self.import_action
+        if action == "transfer":
+            return self.with_context(default_mode="transfer").action_open_allocate_wizard()
+        if action == "director":
+            return self._avea_open_director_wizard()
         if action == "expense":
             return self._avea_open_expense_wizard()
         if action == "income":
@@ -2688,6 +2704,37 @@ class AveaBankReconcileLine(models.Model):
                 )
             )
         raise UserError(_("Choose what to do with this bank line."))
+
+    def _avea_open_director_wizard(self):
+        self.ensure_one()
+        amount = abs(self.amount)
+        if self.currency_id.compare_amounts(amount, 0.0) <= 0:
+            raise UserError(_("This statement line has no amount."))
+        inbound = self.currency_id.compare_amounts(self.amount, 0.0) > 0
+        title = (
+            _("Director top-up")
+            if inbound
+            else _("Director withdrawal")
+        )
+        return {
+            "type": "ir.actions.act_window",
+            "name": title,
+            "res_model": "avea.director.bank.wizard",
+            "view_mode": "form",
+            "view_id": self.env.ref(
+                "avea_till.view_avea_director_bank_wizard_form"
+            ).id,
+            "target": "new",
+            "context": {
+                "default_bank_reconcile_line_id": self.id,
+                "default_inbound": inbound,
+                "default_amount": amount,
+                "default_movement_date": self.bank_date,
+                "default_description": (self.description or _("Owner / director"))[:255],
+                "default_journal_id": self.reconciliation_id.journal_id.id,
+                "default_company_id": self.reconciliation_id.company_id.id,
+            },
+        }
 
     def _avea_open_expense_wizard(self):
         self.ensure_one()

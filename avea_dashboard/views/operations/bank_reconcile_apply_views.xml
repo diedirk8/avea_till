@@ -99,8 +99,10 @@
                     <field name="transfer_journal_id" options="{'no_create': True, 'no_open': True}"/>
                 </group>
                 <p class="text-muted" invisible="mode != 'transfer'">
-                    Money out leaves this account. Money in arrived from the other account.
-                    The other side stays outstanding until you reconcile that account.
+                    Money you banked from the cash safe is a transfer from Cash Safe
+                    into this bank account — not customer income. Money out leaves
+                    this account for the other one. The other side stays outstanding
+                    until you reconcile that account.
                 </p>
                 <footer>
                     <button name="action_apply" type="object" string="Apply" class="btn-primary"/>

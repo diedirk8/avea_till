@@ -445,3 +445,150 @@ class AveaWithdrawCashWizard(models.TransientModel):
                 "next": {"type": "ir.actions.act_window_close"},
             },
         }
+
+
+class AveaDirectorBankWizard(models.TransientModel):
+    """Bank-rec booking for owner drawings in or out. Not shop income or expense."""
+
+    _name = "avea.director.bank.wizard"
+    _description = "Owner / director bank movement"
+
+    bank_reconcile_line_id = fields.Many2one(
+        "avea.bank.reconcile.line",
+        ondelete="set null",
+    )
+    inbound = fields.Boolean()
+    amount = fields.Monetary(required=True, currency_field="currency_id")
+    movement_date = fields.Date(required=True, default=fields.Date.context_today)
+    description = fields.Char(required=True)
+    journal_id = fields.Many2one(
+        "account.journal",
+        string="Bank",
+        required=True,
+        domain="[('id', 'in', available_journal_ids)]",
+    )
+    available_journal_ids = fields.Many2many(
+        "account.journal",
+        compute="_compute_available_journal_ids",
+    )
+    hint = fields.Char(compute="_compute_hint")
+    currency_id = fields.Many2one(
+        "res.currency",
+        required=True,
+        default=lambda self: self.env.company.currency_id,
+    )
+    company_id = fields.Many2one(
+        "res.company",
+        required=True,
+        default=lambda self: self.env.company,
+    )
+
+    @api.depends(
+        "company_id",
+        "bank_reconcile_line_id",
+        "bank_reconcile_line_id.journal_id",
+    )
+    def _compute_available_journal_ids(self):
+        for wizard in self:
+            company = wizard.company_id
+            journals = (
+                company._avea_expense_journals()
+                if company
+                else self.env["account.journal"]
+            )
+            if wizard.bank_reconcile_line_id.journal_id:
+                journals |= wizard.bank_reconcile_line_id.journal_id
+            wizard.available_journal_ids = journals
+
+    @api.depends("inbound", "amount", "currency_id")
+    def _compute_hint(self):
+        for wizard in self:
+            money = formatLang(
+                wizard.env, wizard.amount or 0.0, currency_obj=wizard.currency_id
+            )
+            if wizard.inbound:
+                wizard.hint = _(
+                    "%(amount)s is the owner putting money into the shop. It goes to "
+                    "drawings, not to sales.",
+                    amount=money,
+                )
+            else:
+                wizard.hint = _(
+                    "%(amount)s is the owner taking money out of the shop. It is drawings, "
+                    "not a shop expense.",
+                    amount=money,
+                )
+
+    @api.constrains("amount")
+    def _check_amount_positive(self):
+        for wizard in self:
+            if wizard.currency_id.compare_amounts(wizard.amount, 0.0) <= 0:
+                raise ValidationError(_("Amount must be greater than zero."))
+
+    def action_save(self):
+        self.ensure_one()
+        statement_line = self._avea_post()
+        line = self.bank_reconcile_line_id
+        if line:
+            drawings = self._avea_drawings_account()
+            from odoo.addons.avea_till.models.operations.bank_reconcile_booking_rules import (
+                AveaBankReconcileBookingRules,
+            )
+
+            AveaBankReconcileBookingRules.remember(
+                self.env,
+                company=self.company_id,
+                description=line.description,
+                reference=line.reference,
+                partner=self.company_id.partner_id,
+                account=drawings,
+                import_action="director",
+            )
+            return line._avea_after_booked(
+                statement_line,
+                hint=(
+                    _("Director top-up")
+                    if self.inbound
+                    else _("Director withdrawal")
+                ),
+            )
+        return {"type": "ir.actions.act_window_close"}
+
+    def _avea_drawings_account(self):
+        self.ensure_one()
+        return self.env["avea.withdraw.cash.wizard"]._avea_account_by_code(
+            self.company_id,
+            OWNER_DRAWING_ACCOUNT_CODE,
+            _("Drawings"),
+        )
+
+    def _avea_post(self):
+        self.ensure_one()
+        journal = self.journal_id
+        if not journal or journal not in self.available_journal_ids:
+            raise UserError(_("Choose the bank account this statement line is on."))
+        drawings = self._avea_drawings_account()
+        amount = self.amount if self.inbound else -self.amount
+        statement_line = (
+            self.env["account.bank.statement.line"]
+            .sudo()
+            .with_context(no_retrieve_partner=True)
+            .create(
+                {
+                    "journal_id": journal.id,
+                    "amount": amount,
+                    "date": self.movement_date,
+                    "payment_ref": (self.description or _("Owner / director"))[:255],
+                    "partner_id": self.company_id.partner_id.id,
+                    "counterpart_account_id": drawings.id,
+                }
+            )
+        )
+        if statement_line.move_id:
+            statement_line.move_id.sudo().write(
+                {
+                    "narration": self.hint
+                    or _("Recorded from Avea as owner / director."),
+                }
+            )
+        return statement_line

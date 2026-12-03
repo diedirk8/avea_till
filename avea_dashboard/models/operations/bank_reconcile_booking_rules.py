@@ -28,6 +28,18 @@ _DATE_IN_TEXT = re.compile(
     re.IGNORECASE,
 )
 
+_CASH_DEPOSIT_KEYS = (
+    "adt cash deposit",
+    "adt deposit",
+    "cash deposit",
+    "payment from cash",
+    "fnb app payment from cash",
+)
+_OWNER_NAME_RE = re.compile(
+    r"\b(visagie|dlv|dl\s+visagie|di\s+visagie|di\s+visa)\b",
+    re.IGNORECASE,
+)
+
 _KEYWORD_RULES = (
     {
         "keys": (
@@ -145,6 +157,21 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
         return " ".join(filter(None, [(description or ""), (reference or "")])).lower()
 
     @classmethod
+    def _avea_is_cash_deposit(cls, blob):
+        return any(key in blob for key in _CASH_DEPOSIT_KEYS)
+
+    @classmethod
+    def _avea_is_director_movement(cls, blob, description=""):
+        if _OWNER_NAME_RE.search(blob or ""):
+            return True
+        payee = (
+            cls._avea_extract_payer_name(description)
+            or cls._avea_extract_merchant_name(description)
+            or ""
+        )
+        return bool(payee and _OWNER_NAME_RE.search(payee))
+
+    @classmethod
     def _avea_is_date_only_label(cls, description, bank_date):
         text = (description or "").strip()
         if not text:
@@ -199,6 +226,25 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
             result["import_action"] = "skip"
             result["booking_suggestion"] = _("No amount — skip")
             return result
+        if currency.compare_amounts(amount, 0.0) > 0 and cls._avea_is_cash_deposit(blob):
+            result["import_action"] = "transfer"
+            result["partner_role"] = "transfer"
+            result["booking_suggestion"] = _(
+                "Cash you banked from the safe — Match as a transfer"
+            )
+            return result
+        if cls._avea_is_director_movement(blob, description):
+            result["import_action"] = "director"
+            result["partner_role"] = "owner"
+            if currency.compare_amounts(amount, 0.0) > 0:
+                result["booking_suggestion"] = _(
+                    "Director top-up — Record to drawings, not as income"
+                )
+            else:
+                result["booking_suggestion"] = _(
+                    "Director withdrawal — Record as owner / director"
+                )
+            return result
         learned = cls.recall(
             env,
             company=company,
@@ -209,9 +255,14 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
             result["from_memory"] = True
             result["import_action"] = learned.import_action
             result["learned_partner_id"] = learned.partner_id.id
-            result["partner_role"] = (
-                "supplier" if learned.import_action == "expense" else "customer"
-            )
+            if learned.import_action == "director":
+                result["partner_role"] = "owner"
+            elif learned.import_action == "transfer":
+                result["partner_role"] = "transfer"
+            else:
+                result["partner_role"] = (
+                    "supplier" if learned.import_action == "expense" else "customer"
+                )
             result["booking_suggestion"] = _(
                 "Same as last time: %(partner)s · %(account)s. Check, then Record.",
                 partner=learned.partner_id.display_name or _("no payee"),
@@ -547,7 +598,11 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
         import_action="expense",
     ):
         key = cls.booking_key(description, reference)
-        if len(key) < 6 or not account or import_action not in ("expense", "income"):
+        if len(key) < 6 or not account or import_action not in (
+            "expense",
+            "income",
+            "director",
+        ):
             return env["avea.bank.reconcile.learned.booking"]
         Learned = env["avea.bank.reconcile.learned.booking"].sudo()
         existing = Learned.search(
@@ -622,7 +677,11 @@ class AveaBankReconcileLearnedBooking(models.Model):
     )
     booking_key = fields.Char(required=True, index=True)
     import_action = fields.Selection(
-        selection=[("expense", "Expense"), ("income", "Income")],
+        selection=[
+            ("expense", "Expense"),
+            ("income", "Income"),
+            ("director", "Owner / director"),
+        ],
         required=True,
     )
     partner_id = fields.Many2one("res.partner", ondelete="set null")
