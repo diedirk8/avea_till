@@ -4,6 +4,7 @@ from odoo.tools.misc import formatLang
 
 SALARY_WAGES_ACCOUNT_CODE = "610050"
 OWNER_DRAWING_ACCOUNT_CODE = "300070"
+DIRECTOR_LOAN_ACCOUNT_CODE = "300080"
 
 
 class AveaWithdrawCashWizard(models.TransientModel):
@@ -471,6 +472,17 @@ class AveaDirectorBankWizard(models.TransientModel):
         "account.journal",
         compute="_compute_available_journal_ids",
     )
+    account_id = fields.Many2one(
+        "account.account",
+        string="Director account",
+        required=True,
+        domain="[('id', 'in', available_account_ids)]",
+        help="Which director or owner account this money belongs to.",
+    )
+    available_account_ids = fields.Many2many(
+        "account.account",
+        compute="_compute_available_account_ids",
+    )
     hint = fields.Char(compute="_compute_hint")
     currency_id = fields.Many2one(
         "res.currency",
@@ -500,23 +512,92 @@ class AveaDirectorBankWizard(models.TransientModel):
                 journals |= wizard.bank_reconcile_line_id.journal_id
             wizard.available_journal_ids = journals
 
-    @api.depends("inbound", "amount", "currency_id")
+    @api.depends("company_id")
+    def _compute_available_account_ids(self):
+        Account = self.env["account.account"]
+        for wizard in self:
+            company = wizard.company_id or self.env.company
+            wizard.available_account_ids = Account.search(
+                self._avea_director_account_domain(company)
+            )
+
+    @api.model
+    def _avea_director_account_domain(self, company):
+        company = company or self.env.company
+        return [
+            ("active", "=", True),
+            ("company_ids", "in", company.id),
+            ("account_type", "in", ("equity", "liability_current", "liability_non_current")),
+            "|",
+            "|",
+            "|",
+            (
+                "code",
+                "in",
+                (OWNER_DRAWING_ACCOUNT_CODE, DIRECTOR_LOAN_ACCOUNT_CODE),
+            ),
+            ("name", "ilike", "drawing"),
+            ("name", "ilike", "director"),
+            ("name", "ilike", "owner"),
+        ]
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        company = self.env["res.company"].browse(
+            values.get("company_id") or self.env.company.id
+        )
+        accounts = self.env["account.account"].search(
+            self._avea_director_account_domain(company)
+        )
+        line = self.env["avea.bank.reconcile.line"].browse(
+            values.get("bank_reconcile_line_id")
+            or self.env.context.get("default_bank_reconcile_line_id")
+        )
+        learned_account = False
+        if line:
+            from odoo.addons.avea_till.models.operations.bank_reconcile_booking_rules import (
+                AveaBankReconcileBookingRules,
+            )
+
+            learned = AveaBankReconcileBookingRules.recall(
+                self.env,
+                company=company,
+                description=line.description,
+                reference=line.reference,
+                import_action="director",
+            )
+            if learned.account_id in accounts:
+                learned_account = learned.account_id
+        if "account_id" in (fields_list or ["account_id"]) and not values.get(
+            "account_id"
+        ):
+            if learned_account:
+                values["account_id"] = learned_account.id
+            elif len(accounts) == 1:
+                values["account_id"] = accounts.id
+        return values
+
+    @api.depends("inbound", "amount", "currency_id", "account_id")
     def _compute_hint(self):
         for wizard in self:
             money = formatLang(
                 wizard.env, wizard.amount or 0.0, currency_obj=wizard.currency_id
             )
+            account = wizard.account_id.display_name or _("the director account you choose")
             if wizard.inbound:
                 wizard.hint = _(
-                    "%(amount)s is the owner putting money into the shop. It goes to "
-                    "drawings, not to sales.",
+                    "%(amount)s is a director putting money into the shop. Choose "
+                    "whose account it is — it is not sales. Currently: %(account)s.",
                     amount=money,
+                    account=account,
                 )
             else:
                 wizard.hint = _(
-                    "%(amount)s is the owner taking money out of the shop. It is drawings, "
-                    "not a shop expense.",
+                    "%(amount)s is a director taking money out of the shop. Choose "
+                    "whose account it is — it is not a shop expense. Currently: %(account)s.",
                     amount=money,
+                    account=account,
                 )
 
     @api.constrains("amount")
@@ -530,7 +611,7 @@ class AveaDirectorBankWizard(models.TransientModel):
         statement_line = self._avea_post()
         line = self.bank_reconcile_line_id
         if line:
-            drawings = self._avea_drawings_account()
+            account = self._avea_director_account()
             from odoo.addons.avea_till.models.operations.bank_reconcile_booking_rules import (
                 AveaBankReconcileBookingRules,
             )
@@ -541,7 +622,7 @@ class AveaDirectorBankWizard(models.TransientModel):
                 description=line.description,
                 reference=line.reference,
                 partner=self.company_id.partner_id,
-                account=drawings,
+                account=account,
                 import_action="director",
             )
             return line._avea_after_booked(
@@ -554,20 +635,20 @@ class AveaDirectorBankWizard(models.TransientModel):
             )
         return {"type": "ir.actions.act_window_close"}
 
-    def _avea_drawings_account(self):
+    def _avea_director_account(self):
         self.ensure_one()
-        return self.env["avea.withdraw.cash.wizard"]._avea_account_by_code(
-            self.company_id,
-            OWNER_DRAWING_ACCOUNT_CODE,
-            _("Drawings"),
-        )
+        account = self.account_id
+        allowed = self.available_account_ids
+        if not account or (allowed and account not in allowed):
+            raise UserError(_("Choose which director account this belongs to."))
+        return account
 
     def _avea_post(self):
         self.ensure_one()
         journal = self.journal_id
         if not journal or journal not in self.available_journal_ids:
             raise UserError(_("Choose the bank account this statement line is on."))
-        drawings = self._avea_drawings_account()
+        drawings = self._avea_director_account()
         amount = self.amount if self.inbound else -self.amount
         statement_line = (
             self.env["account.bank.statement.line"]

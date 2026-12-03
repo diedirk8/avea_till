@@ -230,7 +230,8 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
             result["import_action"] = "transfer"
             result["partner_role"] = "transfer"
             result["booking_suggestion"] = _(
-                "Cash you banked from the safe — Match as a transfer"
+                "Cash deposit — Match the Transfer Money already on this bank, "
+                "or Record and choose which account the cash came from"
             )
             return result
         if cls._avea_is_director_movement(blob, description):
@@ -238,11 +239,11 @@ class AveaBankReconcileBookingRules(models.AbstractModel):
             result["partner_role"] = "owner"
             if currency.compare_amounts(amount, 0.0) > 0:
                 result["booking_suggestion"] = _(
-                    "Director top-up — Record to drawings, not as income"
+                    "Looks like a director top-up — Record and choose the director account"
                 )
             else:
                 result["booking_suggestion"] = _(
-                    "Director withdrawal — Record as owner / director"
+                    "Looks like a director withdrawal — Record and choose the director account"
                 )
             return result
         learned = cls.recall(

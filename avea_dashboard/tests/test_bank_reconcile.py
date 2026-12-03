@@ -274,7 +274,7 @@ Date Description Amount Balance Accrued Bank Charges
             currency=currency,
         )
         self.assertEqual(adt["import_action"], "transfer")
-        self.assertIn("safe", (adt["booking_suggestion"] or "").lower())
+        self.assertIn("choose", (adt["booking_suggestion"] or "").lower())
         from_cash = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -295,7 +295,7 @@ Date Description Amount Balance Accrued Bank Charges
             currency=currency,
         )
         self.assertEqual(topup["import_action"], "director")
-        self.assertIn("top-up", (topup["booking_suggestion"] or "").lower())
+        self.assertIn("director account", (topup["booking_suggestion"] or "").lower())
         truncated = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -316,7 +316,7 @@ Date Description Amount Balance Accrued Bank Charges
             currency=currency,
         )
         self.assertEqual(drawing["import_action"], "director")
-        self.assertIn("withdrawal", (drawing["booking_suggestion"] or "").lower())
+        self.assertIn("director account", (drawing["booking_suggestion"] or "").lower())
         customer = AveaBankReconcileBookingRules.infer(
             self.env,
             company=company,
@@ -720,7 +720,7 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertEqual(line.statement_line_id.journal_id, journal)
         self.assertAlmostEqual(line.statement_line_id.amount, -55.0, places=2)
 
-    def test_adt_cash_deposit_opens_transfer_to_cash_safe(self):
+    def test_adt_cash_deposit_opens_transfer_without_assuming_cash_safe(self):
         journal = self._bank_journal()
         if not journal:
             return
@@ -734,7 +734,8 @@ Date Description Amount Balance Accrued Bank Charges
             company.sudo().write({"avea_cash_safe_journal_id": safe.id})
         line = self._reconcile_line(journal, 3850.0, "ADT Cash Deposit Bethlehem")
         self.assertEqual(line._avea_infer_booking()["import_action"], "transfer")
-        action = line.action_open_allocate_wizard()
+        action = line.action_open_booking_wizard()
+        self.assertEqual(action["res_model"], "avea.bank.reconcile.apply")
         self.assertEqual(action["context"]["default_mode"], "transfer")
         wizard = (
             self.env["avea.bank.reconcile.apply"]
@@ -742,16 +743,73 @@ Date Description Amount Balance Accrued Bank Charges
             .create({"reconcile_line_id": line.id})
         )
         self.assertEqual(wizard.mode, "transfer")
-        self.assertEqual(wizard.transfer_journal_id, company.avea_cash_safe_journal_id)
+        self.assertFalse(wizard.transfer_journal_id)
         self.assertIn(
             company.avea_cash_safe_journal_id, wizard.available_transfer_journal_ids
         )
 
-    def test_director_topup_and_withdrawal_post_to_drawings(self):
+    def test_adt_record_refuses_when_transfer_already_on_bank(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        others = self.env.company._avea_transfer_journals() - journal
+        other = others[:1]
+        if not other:
+            return
+        self.env["avea.money.transfer.wizard"].create(
+            {
+                "from_journal_id": other.id,
+                "to_journal_id": journal.id,
+                "amount": 4000.0,
+                "transfer_date": "2099-07-18",
+                "reference": "Bank",
+                "company_id": self.env.company.id,
+            }
+        )._avea_post_transfer()
+        line = self._reconcile_line(journal, 4000.0, "ADT Cash Deposit Bethlehem")
+        line.reconciliation_id._avea_match_lines()
+        line.invalidate_recordset()
+        self.assertTrue(line.statement_line_id or line.candidate_statement_line_ids)
+        with self.assertRaises(UserError):
+            line.action_open_booking_wizard()
+
+    def test_adt_hint_points_at_nearby_cash_safe_transfer(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        others = self.env.company._avea_transfer_journals() - journal
+        other = others[:1]
+        if not other or not self.env.company.transfer_account_id:
+            return
+        self.env["avea.money.transfer.wizard"].create(
+            {
+                "from_journal_id": other.id,
+                "to_journal_id": journal.id,
+                "amount": 4100.0,
+                "transfer_date": "2099-07-18",
+                "reference": "Bank",
+                "company_id": self.env.company.id,
+            }
+        )._avea_post_transfer()
+        line = self._reconcile_line(journal, 3850.0, "ADT Cash Deposit Bethlehem")
+        hint = line._avea_nearby_liquidity_transfer_hint()
+        self.assertTrue(hint)
+        digits = "".join(ch for ch in hint if ch.isdigit())
+        self.assertIn("4100", digits)
+        self.assertIn("3850", digits)
+
+    def test_director_topup_and_withdrawal_post_to_chosen_account(self):
         journal = self._bank_journal()
         drawings = self.env["account.account"].search(
             [
                 ("code", "=", "300070"),
+                ("company_ids", "in", self.env.company.id),
+            ],
+            limit=1,
+        )
+        loans = self.env["account.account"].search(
+            [
+                ("code", "=", "300080"),
                 ("company_ids", "in", self.env.company.id),
             ],
             limit=1,
@@ -763,6 +821,18 @@ Date Description Amount Balance Accrued Bank Charges
         )
         action = line.action_open_booking_wizard()
         self.assertEqual(action["res_model"], "avea.director.bank.wizard")
+        defaults = (
+            self.env["avea.director.bank.wizard"]
+            .with_context(**action["context"])
+            .default_get(
+                [
+                    "account_id",
+                    "bank_reconcile_line_id",
+                    "company_id",
+                    "journal_id",
+                ]
+            )
+        )
         wizard = self.env["avea.director.bank.wizard"].create(
             {
                 "bank_reconcile_line_id": line.id,
@@ -772,8 +842,13 @@ Date Description Amount Balance Accrued Bank Charges
                 "description": line.description,
                 "journal_id": journal.id,
                 "company_id": self.env.company.id,
+                "account_id": drawings.id,
             }
         )
+        self.assertIn(drawings, wizard.available_account_ids)
+        if loans:
+            self.assertIn(loans, wizard.available_account_ids)
+            self.assertFalse(defaults.get("account_id"))
         wizard.action_save()
         self.assertEqual(line.match_state, "matched")
         self.assertAlmostEqual(line.statement_line_id.amount, 2300.0, places=2)
@@ -782,6 +857,28 @@ Date Description Amount Balance Accrued Bank Charges
         )
         self.assertTrue(counterpart)
         self.assertAlmostEqual(counterpart.credit, 2300.0, places=2)
+
+        if loans:
+            loan_line = self._reconcile_line(
+                journal, 50.0, "FNB App Payment From Other Director"
+            )
+            self.env["avea.director.bank.wizard"].create(
+                {
+                    "bank_reconcile_line_id": loan_line.id,
+                    "inbound": True,
+                    "amount": 50.0,
+                    "movement_date": loan_line.bank_date,
+                    "description": loan_line.description,
+                    "journal_id": journal.id,
+                    "company_id": self.env.company.id,
+                    "account_id": loans.id,
+                }
+            ).action_save()
+            loan_counterpart = loan_line.statement_line_id.move_id.line_ids.filtered(
+                lambda aml: aml.account_id == loans
+            )
+            self.assertTrue(loan_counterpart)
+            self.assertAlmostEqual(loan_counterpart.credit, 50.0, places=2)
 
         out_line = self._reconcile_line(journal, -2500.0, "FNB App Payment To Dlv")
         out_action = out_line.action_open_booking_wizard()
@@ -795,6 +892,7 @@ Date Description Amount Balance Accrued Bank Charges
                 "description": out_line.description,
                 "journal_id": journal.id,
                 "company_id": self.env.company.id,
+                "account_id": drawings.id,
             }
         ).action_save()
         self.assertEqual(out_line.match_state, "matched")

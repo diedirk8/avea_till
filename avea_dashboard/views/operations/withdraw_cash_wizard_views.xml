@@ -78,6 +78,7 @@
             <form string="Owner / director" class="o_avea_wizard">
                 <field name="company_id" invisible="1"/>
                 <field name="available_journal_ids" invisible="1"/>
+                <field name="available_account_ids" invisible="1"/>
                 <field name="bank_reconcile_line_id" invisible="1"/>
                 <field name="inbound" invisible="1"/>
                 <field name="currency_id" invisible="1"/>
@@ -85,6 +86,11 @@
                     <field name="hint" nolabel="1" readonly="1"/>
                 </p>
                 <group>
+                    <field
+                        name="account_id"
+                        options="{'no_create': True, 'no_open': True}"
+                        placeholder="Choose director account"
+                    />
                     <field name="amount"/>
                     <field name="movement_date"/>
                     <field name="journal_id" options="{'no_create': True, 'no_open': True}"/>

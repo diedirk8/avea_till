@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools.misc import format_date, formatLang
 
 from .bank_reconcile_booking_rules import AveaBankReconcileBookingRules
 from .bank_statement_parser import AveaBankStatementParser
@@ -2119,9 +2120,15 @@ class AveaBankReconcileLine(models.Model):
                     "Till EFT — this is the payment for a POS sale"
                 )
             elif line.booking_suggestion:
-                line.work_hint = line.booking_suggestion
+                nearby = line._avea_nearby_liquidity_transfer_hint()
+                line.work_hint = (
+                    " ".join(part for part in [nearby, line.booking_suggestion] if part)
+                    if nearby
+                    else line.booking_suggestion
+                )
             else:
-                line.work_hint = _(
+                nearby = line._avea_nearby_liquidity_transfer_hint()
+                line.work_hint = nearby or _(
                     "Record the expense or income, or Match an existing entry"
                 )
 
@@ -2256,6 +2263,78 @@ class AveaBankReconcileLine(models.Model):
             amount=self.amount,
             bank_date=self.bank_date,
             currency=self.currency_id,
+        )
+
+    def _avea_nearby_liquidity_transfers(self):
+        """Uncleared Transfer Money lines already sitting on this bank."""
+        self.ensure_one()
+        if not self.journal_id or not self.bank_date:
+            return self.env["account.bank.statement.line"]
+        transfer_account = (
+            self.company_id.transfer_account_id
+            or self.env.company.transfer_account_id
+        )
+        if not transfer_account:
+            return self.env["account.bank.statement.line"]
+        currency = self.currency_id or self.env.company.currency_id
+        same_direction = currency.compare_amounts(self.amount or 0.0, 0.0)
+        lines = self.env["account.bank.statement.line"].sudo().search(
+            [
+                ("journal_id", "=", self.journal_id.id),
+                ("company_id", "=", self.company_id.id),
+                ("avea_cleared", "=", False),
+                ("date", ">=", self.bank_date - timedelta(days=3)),
+                ("date", "<=", self.bank_date + timedelta(days=3)),
+            ],
+            order="date, id",
+        )
+        used = set(
+            self.reconciliation_id.line_ids.filtered("statement_line_id").mapped(
+                "statement_line_id"
+            ).ids
+        )
+        matches = self.env["account.bank.statement.line"]
+        for line in lines:
+            if line.id in used:
+                continue
+            if currency.compare_amounts(line.amount or 0.0, 0.0) != same_direction:
+                continue
+            counterpart = line.move_id.line_ids.filtered(
+                lambda aml: aml.account_id == transfer_account
+            )
+            if counterpart:
+                matches |= line
+        return matches
+
+    def _avea_nearby_liquidity_transfer_hint(self):
+        self.ensure_one()
+        inferred = self._avea_infer_booking()
+        if inferred.get("import_action") != "transfer":
+            return False
+        nearby = self._avea_nearby_liquidity_transfers()
+        if not nearby:
+            return False
+        currency = self.currency_id or self.env.company.currency_id
+        closest = nearby.sorted(
+            lambda line: abs((line.amount or 0.0) - (self.amount or 0.0))
+        )[:1]
+        line = closest
+        book = formatLang(self.env, abs(line.amount or 0.0), currency_obj=currency)
+        bank = formatLang(self.env, abs(self.amount or 0.0), currency_obj=currency)
+        if currency.compare_amounts(line.amount, self.amount) == 0:
+            return _(
+                "Transfer Money already put %(book)s on this bank (%(ref)s). Match that.",
+                book=book,
+                ref=line.payment_ref or line.date,
+            )
+        return _(
+            "Transfer Money already put %(book)s on this bank on %(date)s (%(ref)s). "
+            "This statement line is %(bank)s — Match if it is the same deposit, "
+            "or Record and choose the account if it is not from that cash account.",
+            book=book,
+            date=format_date(self.env, line.date),
+            ref=line.payment_ref or "",
+            bank=bank,
         )
 
     @api.onchange("amount", "description", "reference", "match_state")
@@ -2680,8 +2759,17 @@ class AveaBankReconcileLine(models.Model):
                 )
             )
         inferred = self._avea_infer_booking()
-        action = inferred.get("import_action") or self.import_action
+        action = self.import_action or inferred.get("import_action")
         if action == "transfer":
+            if self.statement_line_id or self.candidate_statement_line_ids:
+                raise UserError(
+                    _(
+                        "This cash already has a book entry in Avea — usually "
+                        "Transfer Money from Cash Safe into this bank. Use Match "
+                        "on that line instead of Record, or you will take the "
+                        "money out of the other account twice."
+                    )
+                )
             return self.with_context(default_mode="transfer").action_open_allocate_wizard()
         if action == "director":
             return self._avea_open_director_wizard()

@@ -272,9 +272,9 @@ class AveaBankReconcileApply(models.TransientModel):
             values.get("mode") == "transfer"
             or inferred.get("import_action") == "transfer"
         ) and "transfer_journal_id" in (fields_list or ["transfer_journal_id"]):
-            safe = (line.company_id or self.env.company).avea_cash_safe_journal_id
-            if safe and safe != line.journal_id and not values.get("transfer_journal_id"):
-                values["transfer_journal_id"] = safe.id
+            # Leave the other account blank. Cash Safe is one option, not the default —
+            # this deposit may already have been recorded with Transfer Money.
+            values.setdefault("transfer_journal_id", False)
         payout = line.merchant_payout_id
         if payout:
             if "settlement_gross" in (fields_list or ["settlement_gross"]):
