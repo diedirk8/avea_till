@@ -462,18 +462,25 @@ class AveaBankReconcileApply(models.TransientModel):
             raise UserError(_("This statement line is already matched."))
         if self.mode == "match":
             statement_line = self._avea_apply_match()
-            hint = (
-                _("Linked to the existing supplier payment")
-                if statement_line
+            linked_existing = bool(
+                statement_line
                 and self.move_ids.filtered(
                     lambda move: move.payment_state in ("paid", "in_payment")
                     and move.currency_id.is_zero(move.amount_residual)
                 )
+            )
+            hint = (
+                _("Linked to the existing supplier payment")
+                if linked_existing
                 else _("Applied to open bills")
                 if self._avea_selected_allocations()
                 else None
             )
-            return line._avea_after_booked(statement_line, hint=hint)
+            return line._avea_after_booked(
+                statement_line,
+                hint=hint,
+                created_from_record=not linked_existing,
+            )
         elif self.mode == "settlement":
             statement_line = self._avea_apply_settlement()
         elif self.mode == "split":

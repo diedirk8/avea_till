@@ -2010,6 +2010,15 @@ class AveaBankReconcileLine(models.Model):
         default=False,
         help="Set when you choose the book entry yourself, so a refresh does not replace it.",
     )
+    created_from_record = fields.Boolean(
+        string="Recorded from this line",
+        copy=False,
+        help="The book entry was created from Record, Settle, or Transfer on this line.",
+    )
+    reconciliation_state = fields.Selection(
+        related="reconciliation_id.state",
+        string="Statement status",
+    )
     writeoff_move_id = fields.Many2one(
         "account.move",
         string="Rounding write-off",
@@ -2831,6 +2840,101 @@ class AveaBankReconcileLine(models.Model):
             "target": "new",
         }
 
+    def action_undo_match(self):
+        """Unmatch this line. Recorded books are reversed; matched existing books stay."""
+        self.ensure_one()
+        if self.reconciliation_id.state != "in_progress":
+            raise UserError(
+                _("This statement is already completed. You can only undo while it is still open.")
+            )
+        if self.match_state != "matched":
+            raise UserError(_("This line is not matched."))
+        st_line = self.statement_line_id
+        writeoff = self.writeoff_move_id
+        delete_books = self._avea_should_delete_created_books()
+        extra_legs = self.env["account.bank.statement.line"]
+        avea_docs = self.env["account.move"]
+        if delete_books and st_line:
+            extra_legs = st_line._avea_related_transfer_legs()
+            avea_docs = st_line._avea_avea_operational_documents()
+        self._avea_reset_match()
+        self._avea_unlink_posted_move(writeoff)
+        if delete_books:
+            for payment in (st_line | extra_legs).exists():
+                self._avea_unlink_created_statement_line(payment)
+            for doc in avea_docs.exists():
+                self._avea_unlink_posted_move(doc)
+        else:
+            if st_line and st_line.avea_cleared:
+                if st_line.avea_cleared_reconciliation_id == self.reconciliation_id:
+                    st_line.sudo().write(
+                        {
+                            "avea_cleared": False,
+                            "avea_cleared_reconciliation_id": False,
+                        }
+                    )
+        self._avea_apply_booking_suggestion()
+        self.reconciliation_id._avea_find_orphan_book_lines()
+        return self.reconciliation_id._avea_action_form()
+
+    def _avea_should_delete_created_books(self):
+        self.ensure_one()
+        if self.created_from_record:
+            return True
+        hint = (self.match_hint or "").strip()
+        if hint == _("Linked to the existing supplier payment"):
+            return False
+        if hint in (_("Recorded from Avea"), _("Applied to open bills")):
+            return True
+        st_line = self.statement_line_id
+        return bool(st_line and st_line._avea_avea_operational_documents())
+
+    def _avea_reset_match(self):
+        self.write(
+            {
+                "statement_line_id": False,
+                "match_locked": False,
+                "match_confidence": 0.0,
+                "match_hint": False,
+                "match_state": "unmatched",
+                "created_from_record": False,
+                "writeoff_move_id": False,
+                "writeoff_amount": 0.0,
+            }
+        )
+
+    @api.model
+    def _avea_unlink_posted_move(self, move):
+        if not move:
+            return
+        move = move.sudo()
+        if not move.exists():
+            return
+        move.line_ids.remove_move_reconcile()
+        if move.state == "posted":
+            move.button_draft()
+        move.with_context(force_delete=True).unlink()
+
+    def _avea_unlink_created_statement_line(self, st_line):
+        if not st_line:
+            return
+        st_line = st_line.sudo()
+        if not st_line.exists():
+            return
+        st_line._avea_detach_from_bank_recon()
+        if st_line.avea_cleared:
+            st_line.write(
+                {
+                    "avea_cleared": False,
+                    "avea_cleared_reconciliation_id": False,
+                }
+            )
+        st_line.line_ids.remove_move_reconcile()
+        move = st_line.move_id
+        if move.state == "posted":
+            move.button_draft()
+        st_line.with_context(force_delete=True).unlink()
+
     def action_accept_line_match(self):
         self.ensure_one()
         self._avea_accept_match()
@@ -3066,7 +3170,7 @@ class AveaBankReconcileLine(models.Model):
             "context": ctx,
         }
 
-    def _avea_after_booked(self, statement_line, hint=None):
+    def _avea_after_booked(self, statement_line, hint=None, created_from_record=True):
         self.ensure_one()
         self.write(
             {
@@ -3075,6 +3179,7 @@ class AveaBankReconcileLine(models.Model):
                 "match_locked": True,
                 "match_confidence": 100.0,
                 "match_hint": hint or _("Recorded from Avea"),
+                "created_from_record": created_from_record,
             }
         )
         self._avea_remember_matched_payee(statement_line)

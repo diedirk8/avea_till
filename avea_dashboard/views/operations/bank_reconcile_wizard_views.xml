@@ -102,12 +102,22 @@
                 <field name="has_supplier_payment_counterpart" column_invisible="True"/>
                 <field name="has_pos_receipt_counterpart" column_invisible="True"/>
                 <field name="import_action" column_invisible="True"/>
+                <field name="reconciliation_state" column_invisible="True"/>
                 <button
                     name="action_open_advice"
                     type="object"
                     string="Advice"
                     class="btn-link"
                     title="Summary and what Avea suggests for this line"
+                />
+                <button
+                    name="action_undo_match"
+                    type="object"
+                    string="Undo"
+                    class="btn-link"
+                    invisible="match_state != 'matched' or reconciliation_state != 'in_progress'"
+                    title="Unmatch this line. If you recorded it from here, that book entry is removed."
+                    confirm="Undo this line? If you recorded it from here, that expense or income is removed so you can Record or Match again."
                 />
                 <button
                     name="action_accept_line_match"
@@ -594,12 +604,22 @@
                                     <field name="has_supplier_payment_counterpart" column_invisible="True"/>
                                     <field name="has_pos_receipt_counterpart" column_invisible="True"/>
                                     <field name="import_action" column_invisible="True"/>
+                                    <field name="reconciliation_state" column_invisible="True"/>
                                     <button
                                         name="action_open_advice"
                                         type="object"
                                         string="Advice"
                                         class="btn-link"
                                         title="Summary and what Avea suggests for this line"
+                                    />
+                                    <button
+                                        name="action_undo_match"
+                                        type="object"
+                                        string="Undo"
+                                        class="btn-link"
+                                        invisible="match_state != 'matched' or reconciliation_state != 'in_progress'"
+                                        title="Unmatch this line. If you recorded it from here, that book entry is removed."
+                                        confirm="Undo this line? If you recorded it from here, that expense or income is removed so you can Record or Match again."
                                     />
                                     <button
                                         name="action_accept_line_match"

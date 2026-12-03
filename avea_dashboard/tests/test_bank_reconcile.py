@@ -680,6 +680,14 @@ Date Description Amount Balance Accrued Bank Charges
         self.assertEqual(line.match_state, "matched")
         self.assertTrue(line.statement_line_id)
         self.assertEqual(bill.payment_state, "paid")
+        st_line = line.statement_line_id
+        self.assertTrue(line.created_from_record)
+        line.action_undo_match()
+        self.assertEqual(line.match_state, "unmatched")
+        self.assertFalse(st_line.exists())
+        self.assertTrue(bill.exists())
+        bill.invalidate_recordset(["payment_state", "amount_residual"])
+        self.assertNotEqual(bill.payment_state, "paid")
 
     def test_split_bank_line_across_two_accounts(self):
         journal = self._bank_journal()
@@ -965,6 +973,120 @@ Date Description Amount Balance Accrued Bank Charges
         )
         self.assertTrue(other_counterpart)
         self.assertAlmostEqual(other_counterpart.credit, 80.0, places=2)
+
+    def test_undo_recorded_drawings_removes_the_book_entry(self):
+        journal = self._bank_journal()
+        drawings = self.env["account.account"].search(
+            [
+                ("code", "=", "300070"),
+                ("company_ids", "in", self.env.company.id),
+            ],
+            limit=1,
+        )
+        if not journal or not drawings:
+            return
+        line = self._reconcile_line(
+            journal, 50.0, "FNB App Payment From DL Visagie Undo"
+        )
+        self.env["avea.operational.income.wizard"].create(
+            {
+                "bank_reconcile_line_id": line.id,
+                "amount": 50.0,
+                "income_date": line.bank_date,
+                "description": "DL Visagie top-up",
+                "received_in_journal_id": journal.id,
+                "company_id": self.env.company.id,
+                "income_account_id": drawings.id,
+            }
+        ).action_record_income()
+        st_line = line.statement_line_id
+        self.assertTrue(st_line)
+        self.assertTrue(line.created_from_record)
+        action = line.action_undo_match()
+        self.assertEqual(action["res_model"], "avea.bank.reconciliation")
+        self.assertEqual(line.match_state, "unmatched")
+        self.assertFalse(line.statement_line_id)
+        self.assertFalse(line.created_from_record)
+        self.assertFalse(st_line.exists())
+        reopen = line.action_open_booking_wizard()
+        self.assertEqual(reopen["res_model"], "avea.operational.income.wizard")
+
+    def test_undo_recorded_expense_removes_the_vendor_bill(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        account = self.env["account.account"].search(
+            [
+                ("company_ids", "in", self.env.company.id),
+                ("account_type", "in", ("expense", "expense_other")),
+            ],
+            limit=1,
+        )
+        if not account:
+            return
+        partner = self.env["res.partner"].create(
+            {"name": "Petstar Undo", "supplier_rank": 1}
+        )
+        line = self._reconcile_line(journal, -743.29, "POS Purchase Petstar Undo")
+        self.env["avea.operational.expense.wizard"].create(
+            {
+                "partner_id": partner.id,
+                "expense_account_id": account.id,
+                "description": line.description,
+                "amount": 743.29,
+                "expense_date": line.bank_date,
+                "paid_from_journal_id": journal.id,
+                "company_id": self.env.company.id,
+                "bank_reconcile_line_id": line.id,
+            }
+        ).action_record_expense()
+        st_line = line.statement_line_id
+        self.assertTrue(st_line)
+        bills = st_line._avea_avea_operational_documents()
+        self.assertTrue(bills)
+        bill = bills[:1]
+        self.assertTrue(line.created_from_record)
+        line.action_undo_match()
+        self.assertEqual(line.match_state, "unmatched")
+        self.assertFalse(line.statement_line_id)
+        self.assertFalse(st_line.exists())
+        self.assertFalse(bill.exists())
+
+    def test_undo_accepted_match_keeps_existing_transfer(self):
+        journal = self._bank_journal()
+        if not journal:
+            return
+        others = self.env.company._avea_transfer_journals() - journal
+        other = others[:1]
+        if not other or not self.env.company.transfer_account_id:
+            return
+        self.env["avea.money.transfer.wizard"].create(
+            {
+                "from_journal_id": other.id,
+                "to_journal_id": journal.id,
+                "amount": 7000.0,
+                "transfer_date": "2099-07-18",
+                "reference": "Bank ATM Undo",
+                "company_id": self.env.company.id,
+            }
+        )._avea_post_transfer()
+        line = self._reconcile_line(journal, 6500.0, "ADT Cash Deposit Bethlehem Undo")
+        line.reconciliation_id._avea_match_lines()
+        line.invalidate_recordset()
+        self.assertEqual(line.match_state, "possible")
+        line._avea_accept_match()
+        st_line = line.statement_line_id
+        writeoff = line.writeoff_move_id
+        self.assertTrue(st_line)
+        self.assertTrue(writeoff)
+        self.assertFalse(line.created_from_record)
+        line.action_undo_match()
+        self.assertEqual(line.match_state, "unmatched")
+        self.assertFalse(line.statement_line_id)
+        self.assertFalse(line.writeoff_move_id)
+        self.assertTrue(st_line.exists())
+        self.assertAlmostEqual(st_line.amount, 7000.0, places=2)
+        self.assertFalse(writeoff.exists())
 
     def test_parse_yoco_csv_skips_sep_and_includes_capital(self):
         content = """sep=,

@@ -320,17 +320,49 @@ class AccountBankStatementLine(models.Model):
             "avea_till.action_avea_supplier_payments"
         )
 
-    def _avea_paid_vendor_bills(self):
+    def _avea_counterpart_move_lines(self):
         self.ensure_one()
         amls = self.move_id.line_ids
-        counterparts = (
+        return (
             amls.matched_debit_ids.debit_move_id
             | amls.matched_debit_ids.credit_move_id
             | amls.matched_credit_ids.debit_move_id
             | amls.matched_credit_ids.credit_move_id
         ) - amls
-        return counterparts.move_id.filtered(
+
+    def _avea_paid_vendor_bills(self):
+        self.ensure_one()
+        return self._avea_counterpart_move_lines().move_id.filtered(
             lambda move: move.move_type in ("in_invoice", "in_refund")
+        )
+
+    def _avea_related_invoices(self):
+        self.ensure_one()
+        return self._avea_counterpart_move_lines().move_id.filtered(
+            lambda move: move.move_type
+            in ("in_invoice", "in_refund", "out_invoice", "out_refund")
+        )
+
+    def _avea_avea_operational_documents(self):
+        """Vendor bills / customer invoices created by Record on bank recon."""
+        self.ensure_one()
+        return self._avea_related_invoices().filtered(
+            lambda move: "avea operational" in (move.invoice_origin or "").lower()
+        )
+
+    def _avea_related_transfer_legs(self):
+        """The other cash/bank statement line of an Avea liquidity transfer."""
+        self.ensure_one()
+        transfer = (self.company_id or self.env.company).transfer_account_id
+        if not transfer:
+            return self.env["account.bank.statement.line"]
+        counterparts = self._avea_counterpart_move_lines().filtered(
+            lambda aml: aml.account_id == transfer
+        )
+        if not counterparts:
+            return self.env["account.bank.statement.line"]
+        return self.env["account.bank.statement.line"].search(
+            [("move_id", "in", counterparts.move_id.ids), ("id", "!=", self.id)]
         )
 
     def _avea_detach_from_bank_recon(self):
@@ -342,6 +374,7 @@ class AccountBankStatementLine(models.Model):
         ReconLine = self.env["avea.bank.reconcile.line"].sudo()
         pointed = ReconLine.search([("statement_line_id", "=", self.id)])
         if pointed:
+            writeoffs = pointed.mapped("writeoff_move_id")
             pointed.write(
                 {
                     "statement_line_id": False,
@@ -349,8 +382,13 @@ class AccountBankStatementLine(models.Model):
                     "match_confidence": 0.0,
                     "match_hint": False,
                     "match_state": "unmatched",
+                    "created_from_record": False,
+                    "writeoff_move_id": False,
+                    "writeoff_amount": 0.0,
                 }
             )
+            for move in writeoffs:
+                ReconLine._avea_unlink_posted_move(move)
         candidates = ReconLine.search(
             [("candidate_statement_line_ids", "in", [self.id])]
         )
