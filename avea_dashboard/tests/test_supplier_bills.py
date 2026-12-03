@@ -411,6 +411,7 @@ class TestAveaSupplierBills(TestPoSCommon):
             "in_invoice", 95.0, "DEL-BILL-1", today, due=today + timedelta(days=7)
         )
         self.assertTrue(bill.with_user(self.owner).avea_can_delete_bill)
+        bill.invalidate_recordset(["avea_can_delete_bill"])
         self.assertFalse(bill.with_user(self.manager).avea_can_delete_bill)
         with self.assertRaises(AccessError):
             bill.with_user(self.manager).action_avea_delete_bill()

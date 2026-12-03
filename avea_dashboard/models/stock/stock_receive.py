@@ -1206,12 +1206,21 @@ class AveaStockReceive(models.Model):
             .create({"picking_id": picking.id})
         )
         if not wizard.product_return_moves:
-            for method_name in ("_compute_product_return_moves", "_onchange_picking_id"):
-                method = getattr(wizard, method_name, None)
-                if method:
-                    method()
-                    if wizard.product_return_moves:
-                        break
+            compute = getattr(wizard, "_compute_moves_locations", None)
+            if compute:
+                compute()
+        for return_line in wizard.product_return_moves:
+            move = return_line.move_id
+            already = sum(
+                move.returned_move_ids.filtered(
+                    lambda rec: rec.state != "cancel"
+                ).mapped("product_uom_qty")
+            )
+            remaining = (move.quantity or move.product_uom_qty or 0.0) - already
+            if remaining > 0.0:
+                return_line.quantity = remaining
+            if "to_refund" in return_line._fields:
+                return_line.to_refund = False
         to_return = wizard.product_return_moves.filtered(
             lambda line: not line.move_id.product_uom.is_zero(line.quantity)
         )
@@ -1223,9 +1232,6 @@ class AveaStockReceive(models.Model):
                     "then delete the bill."
                 )
             )
-        for return_line in wizard.product_return_moves:
-            if "to_refund" in return_line._fields:
-                return_line.to_refund = False
         try:
             return_picking = wizard._create_return()
         except UserError as error:
