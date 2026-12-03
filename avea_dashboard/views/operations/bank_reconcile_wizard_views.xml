@@ -81,8 +81,8 @@
                 <field name="sequence" column_invisible="True"/>
                 <field name="match_work_rank" column_invisible="True"/>
                 <field name="journal_id" column_invisible="True"/>
-                <field name="bank_date" width="96px"/>
-                <field name="description"/>
+                <field name="bank_date" width="76px"/>
+                <field name="description" width="22%"/>
                 <field name="reference" optional="hide"/>
                 <field name="amount" widget="monetary" optional="hide"/>
                 <field name="amount_spent_display" class="o_avea_bank_money"/>
@@ -93,7 +93,7 @@
                     decoration-info="match_state == 'possible'"
                     decoration-warning="match_state == 'unmatched'"
                     decoration-muted="match_state in ('imported', 'skipped')"/>
-                <field name="work_hint" string="What to do" readonly="1"/>
+                <field name="work_hint" string="What to do" width="38%" readonly="1"/>
                 <field name="match_confidence" string="Match %" optional="hide"/>
                 <field name="book_match_summary" optional="hide" readonly="1"/>
                 <field name="booking_suggestion" optional="hide" readonly="1"/>
@@ -559,8 +559,8 @@
                                     <field name="sequence" column_invisible="True"/>
                                     <field name="match_work_rank" column_invisible="True"/>
                                     <field name="journal_id" column_invisible="True"/>
-                                    <field name="bank_date" width="96px"/>
-                                    <field name="description"/>
+                                    <field name="bank_date" width="76px"/>
+                                    <field name="description" width="22%"/>
                                     <field name="reference" optional="hide"/>
                                     <field name="amount" widget="monetary" optional="hide"/>
                                     <field name="amount_spent_display" class="o_avea_bank_money"/>
@@ -571,7 +571,7 @@
                                         decoration-info="match_state == 'possible'"
                                         decoration-warning="match_state == 'unmatched'"
                                         decoration-muted="match_state in ('imported', 'skipped')"/>
-                                    <field name="work_hint" string="What to do" readonly="1"/>
+                                    <field name="work_hint" string="What to do" width="38%" readonly="1"/>
                                     <field name="match_confidence" string="Match %" optional="hide"/>
                                     <field name="book_match_summary" optional="hide" readonly="1"/>
                                     <field name="booking_suggestion" optional="hide" readonly="1"/>

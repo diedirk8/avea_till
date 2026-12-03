@@ -188,27 +188,82 @@
                 table-layout: fixed;
                 width: 100%;
 
+                thead th {
+                    font-size: 0.72rem;
+                    font-weight: 700;
+                    line-height: 1.25;
+                    padding: 0.35rem 0.4rem;
+                }
+
                 th,
                 td {
                     overflow: hidden;
+                    padding: 0.28rem 0.4rem;
                     text-overflow: ellipsis;
                     vertical-align: top;
                 }
 
+                td {
+                    font-size: 0.84rem;
+                    line-height: 1.3;
+                }
+
+                .o_data_row {
+                    height: auto;
+                    min-height: 0;
+                }
+
+                th[data-name="description"],
+                td[name="description"] {
+                    width: 22%;
+                }
+
+                th[data-name="work_hint"],
+                td[name="work_hint"] {
+                    width: 38%;
+                }
+
                 th[data-name="description"],
                 td[name="description"],
+                td.o_data_cell[name="description"],
                 th[data-name="work_hint"],
                 td[name="work_hint"],
+                td.o_data_cell[name="work_hint"],
                 th[data-name="booking_suggestion"],
                 td[name="booking_suggestion"] {
-                    overflow-wrap: anywhere;
-                    white-space: normal;
+                    overflow: hidden;
+                    white-space: normal !important;
+
+                    > div,
+                    > .d-flex {
+                        display: block !important;
+                        max-width: 100%;
+                        min-width: 0;
+                    }
+
+                    .o_field_widget,
+                    .o_field_char,
+                    .text-truncate,
+                    span {
+                        display: -webkit-box !important;
+                        -webkit-box-orient: vertical;
+                        -webkit-line-clamp: 2;
+                        line-clamp: 2;
+                        line-height: 1.3;
+                        max-height: calc(1.3em * 2);
+                        min-width: 0;
+                        overflow: hidden !important;
+                        overflow-wrap: anywhere;
+                        text-overflow: ellipsis;
+                        white-space: normal !important;
+                        word-break: break-word;
+                    }
                 }
 
                 th[data-name="bank_date"],
                 td[name="bank_date"] {
                     white-space: nowrap;
-                    width: 6.5rem;
+                    width: 4.75rem;
                 }
 
                 th[data-name="amount_spent_display"],
@@ -218,13 +273,21 @@
                 td.o_avea_bank_money {
                     text-align: right;
                     white-space: nowrap;
-                    width: 7.5rem;
+                    width: 6.1rem;
                 }
 
                 th[data-name="match_state"],
                 td[name="match_state"] {
+                    overflow: visible;
                     white-space: nowrap;
-                    width: 7rem;
+                    width: 6.75rem;
+
+                    .badge,
+                    .o_tag,
+                    .o_field_badge {
+                        overflow: visible;
+                        text-overflow: clip;
+                    }
                 }
 
                 td.o_list_button,
@@ -233,10 +296,12 @@
                     overflow: visible;
                     text-overflow: clip;
                     white-space: nowrap;
-                    width: 8rem;
+                    width: 7rem;
                 }
 
                 button {
+                    padding-left: 0.2rem;
+                    padding-right: 0.2rem;
                     white-space: nowrap;
                 }
         }
