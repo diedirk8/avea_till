@@ -13,13 +13,6 @@
                     <div class="o_avea_period_selector">
                         <button
                             type="button"
-                            t-att-class="this._filterButtonClass('all')"
-                            t-on-click="() => this.onFilterClick('all')"
-                        >
-                            All
-                        </button>
-                        <button
-                            type="button"
                             t-att-class="this._filterButtonClass('today')"
                             t-on-click="() => this.onFilterClick('today')"
                         >
@@ -38,6 +31,42 @@
                             t-on-click="() => this.onFilterClick('last_30')"
                         >
                             Last 30 Days
+                        </button>
+                        <button
+                            type="button"
+                            t-att-class="this._filterButtonClass('custom')"
+                            t-on-click="() => this.onFilterClick('custom')"
+                        >
+                            Custom Period
+                        </button>
+                    </div>
+                    <div t-if="bannerState.activeFilter === 'custom'" class="o_avea_custom_period">
+                        <div class="o_avea_custom_period_field">
+                            <label class="o_avea_custom_period_label" for="avea_tx_date_from">From</label>
+                            <input
+                                id="avea_tx_date_from"
+                                type="date"
+                                class="form-control o_avea_custom_period_input"
+                                t-att-value="bannerState.dateFrom"
+                                t-on-change="(ev) => this.onCustomDateChange('dateFrom', ev)"
+                            />
+                        </div>
+                        <div class="o_avea_custom_period_field">
+                            <label class="o_avea_custom_period_label" for="avea_tx_date_to">To</label>
+                            <input
+                                id="avea_tx_date_to"
+                                type="date"
+                                class="form-control o_avea_custom_period_input"
+                                t-att-value="bannerState.dateTo"
+                                t-on-change="(ev) => this.onCustomDateChange('dateTo', ev)"
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            class="btn btn-primary o_avea_custom_period_apply"
+                            t-on-click="() => this.onApplyCustomPeriod()"
+                        >
+                            Apply
                         </button>
                     </div>
                 </div>

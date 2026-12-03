@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <template id="report_avea_account_statement_document">
+        <t t-call="avea_till.avea_report_document">
+            <t t-call="avea_till.avea_report_metadata">
+                <div class="col" name="report_partner">
+                    <strong t-out="partner_heading"/>
+                    <div t-out="doc.partner_id.display_name"/>
+                    <div t-if="doc.partner_id.vat">VAT: <span t-out="doc.partner_id.vat"/></div>
+                    <div t-if="doc.partner_id.phone" t-out="doc.partner_id.phone"/>
+                    <div t-if="doc.partner_id.email" t-out="doc.partner_id.email"/>
+                </div>
+                <div class="col text-end" name="report_period">
+                    <strong>Period</strong>
+                    <div t-out="doc.period_range_display"/>
+                </div>
+            </t>
+            <div class="row mb-3">
+                <div class="col-3">
+                    <strong>Opening</strong>
+                    <div t-field="doc.opening_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                </div>
+                <div class="col-3">
+                    <strong t-out="sales_heading or 'Invoices'"/>
+                    <div t-field="doc.invoice_total" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                </div>
+                <div class="col-3">
+                    <strong>Payments</strong>
+                    <div t-field="doc.payment_total" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                </div>
+                <div class="col-3">
+                    <strong>Closing</strong>
+                    <div t-field="doc.closing_balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                </div>
+            </div>
+            <t t-set="loyalty" t-value="show_loyalty and doc._avea_loyalty_qweb_values()"/>
+            <t t-if="loyalty">
+                <div class="row mb-3">
+                    <div class="col-4">
+                        <strong>Loyalty points now</strong>
+                        <div t-out="loyalty['points_display']"/>
+                    </div>
+                    <div class="col-4">
+                        <strong>Earned this period</strong>
+                        <div t-out="loyalty['earned_display']"/>
+                    </div>
+                    <div class="col-4">
+                        <strong>Redeemed this period</strong>
+                        <div t-out="loyalty['redeemed_display']"/>
+                    </div>
+                </div>
+            </t>
+            <table class="table table-sm o_main_table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Reference</th>
+                        <th>Type</th>
+                        <th>Description</th>
+                        <th class="text-end">Debit</th>
+                        <th class="text-end">Credit</th>
+                        <th class="text-end">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="doc.line_ids" t-as="line">
+                        <td>
+                            <span t-field="line.date"/>
+                        </td>
+                        <td t-out="line.reference or ''"/>
+                        <td t-out="line.transaction_type or ''"/>
+                        <td t-out="line.description or ''"/>
+                        <td class="text-end">
+                            <span t-if="line.debit" t-field="line.debit" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                        </td>
+                        <td class="text-end">
+                            <span t-if="line.credit" t-field="line.credit" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                        </td>
+                        <td class="text-end">
+                            <span t-field="line.balance" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <t t-if="loyalty and loyalty['lines']">
+                <h3 class="mt-4">Loyalty this period</h3>
+                <table class="table table-sm o_main_table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>What happened</th>
+                            <th class="text-end">Earned</th>
+                            <th class="text-end">Redeemed</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="loyalty['lines']" t-as="loyalty_line">
+                            <td>
+                                <span t-field="loyalty_line.date"/>
+                            </td>
+                            <td t-out="loyalty_line.description or ''"/>
+                            <td class="text-end" t-out="loyalty_line.earned_display or ''"/>
+                            <td class="text-end" t-out="loyalty_line.redeemed_display or ''"/>
+                        </tr>
+                    </tbody>
+                </table>
+            </t>
+            <t t-if="doc.open_line_ids">
+                <h3 class="mt-4">Still unpaid today</h3>
+                <table class="table table-sm o_main_table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Invoice</th>
+                            <th>What this is</th>
+                            <th class="text-end">Original</th>
+                            <th class="text-end">Still open</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="doc.open_line_ids" t-as="open_line">
+                            <td>
+                                <span t-field="open_line.date"/>
+                            </td>
+                            <td t-out="open_line.reference or ''"/>
+                            <td t-out="open_line.description or ''"/>
+                            <td class="text-end">
+                                <span t-field="open_line.amount_total" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                            </td>
+                            <td class="text-end">
+                                <span t-field="open_line.amount_residual" t-options="{'widget': 'monetary', 'display_currency': doc.currency_id}"/>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </t>
+        </t>
+    </template>
+
+    <template id="report_avea_customer_statement">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="avea_report_title">Customer statement</t>
+                <t t-set="partner_heading">Customer</t>
+                <t t-set="sales_heading">Sales</t>
+                <t t-set="show_loyalty" t-value="True"/>
+                <t t-call="avea_till.report_avea_account_statement_document"/>
+            </t>
+        </t>
+    </template>
+
+    <template id="report_avea_supplier_statement">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="avea_report_title">Supplier statement</t>
+                <t t-set="partner_heading">Supplier</t>
+                <t t-set="show_loyalty" t-value="False"/>
+                <t t-call="avea_till.report_avea_account_statement_document"/>
+            </t>
+        </t>
+    </template>
+
+    <record id="action_report_avea_customer_statement" model="ir.actions.report">
+        <field name="name">Customer statement</field>
+        <field name="model">avea.customer.statement</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">avea_till.report_avea_customer_statement</field>
+        <field name="report_file">avea_till.report_avea_customer_statement</field>
+        <field name="print_report_name">'Customer statement - %s' % (object.partner_id.display_name or '')</field>
+    </record>
+
+    <record id="action_report_avea_supplier_statement" model="ir.actions.report">
+        <field name="name">Supplier statement</field>
+        <field name="model">avea.supplier.statement</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">avea_till.report_avea_supplier_statement</field>
+        <field name="report_file">avea_till.report_avea_supplier_statement</field>
+        <field name="print_report_name">'Supplier statement - %s' % (object.partner_id.display_name or '')</field>
+    </record>
+
+</odoo>

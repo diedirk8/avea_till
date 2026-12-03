@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+from datetime import timedelta
+
 from odoo.tests import tagged
+from odoo.tools.safe_eval import safe_eval
 from odoo.addons.point_of_sale.tests.common import TestPoSCommon
 
 from odoo.addons.avea_till.models.operations.withdraw_cash_wizard import (
@@ -79,6 +82,45 @@ class TestAveaBusinessTransactions(TestPoSCommon):
         self.assertEqual(action["res_model"], "pos.order")
         self.assertEqual(action["res_id"], order.id)
         self.assertTrue(action.get("views"))
+
+    def test_open_defaults_to_today_not_all(self):
+        action = self.Transaction.action_avea_open_business_transactions()
+        context = action.get("context") or {}
+        if isinstance(context, str):
+            context = safe_eval(context) or {}
+        self.assertEqual(context.get("search_default_avea_tx_today"), 1)
+        self.assertFalse(context.get("search_default_avea_tx_all"))
+        search = self.env.ref("avea_till.view_avea_business_transaction_search")
+        self.assertIn('name="avea_tx_today"', search.arch)
+        self.assertIn('name="avea_tx_last_7"', search.arch)
+        self.assertIn('name="avea_tx_last_30"', search.arch)
+
+    def test_period_domain_today_and_custom_range(self):
+        order = self._create_paid_order(amount=80.0, uuid="business-tx-period")
+        tx = self.Transaction.search(
+            [("res_model", "=", "pos.order"), ("res_id", "=", order.id)],
+            limit=1,
+        )
+        self.assertTrue(tx)
+        self.assertIn(
+            tx,
+            self.Transaction.search(
+                self.Transaction._avea_period_domain(
+                    "custom",
+                    date_from=tx.transaction_date,
+                    date_to=tx.transaction_date,
+                )
+            ),
+        )
+        past = tx.transaction_date - timedelta(days=10)
+        self.assertNotIn(
+            tx,
+            self.Transaction.search(
+                self.Transaction._avea_period_domain(
+                    "custom", date_from=past, date_to=past
+                )
+            ),
+        )
 
     def test_cash_withdrawal_appears_once(self):
         if not self.cash_journal or not self.drawings_account:

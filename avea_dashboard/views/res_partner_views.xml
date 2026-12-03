@@ -6,6 +6,15 @@
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="base.view_partner_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="before">
+                <div
+                    class="alert alert-warning o_avea_contact_duplicate_alert"
+                    role="alert"
+                    invisible="not avea_contact_duplicate_warning"
+                >
+                    <field name="avea_contact_duplicate_warning" nolabel="1" readonly="1"/>
+                </div>
+            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button
                     name="action_open_store_credit"

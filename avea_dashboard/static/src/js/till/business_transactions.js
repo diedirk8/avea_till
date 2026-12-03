@@ -1,18 +1,20 @@
 /** @odoo-module **/
 
 import { Pager } from "@web/core/pager/pager";
+import { serializeDate, today } from "@web/core/l10n/dates";
 import { ListController } from "@web/views/list/list_controller";
 import { ListRenderer } from "@web/views/list/list_renderer";
 import { listView } from "@web/views/list/list_view";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { useState } from "@odoo/owl";
+import { onMounted, useState } from "@odoo/owl";
 
 const TRANSACTION_FILTER_NAMES = new Set([
     "avea_tx_today",
     "avea_tx_last_7",
     "avea_tx_last_30",
 ]);
+const CUSTOM_FILTER_NAME = "avea_tx_custom";
 
 export class AveaBusinessTransactionsRenderer extends ListRenderer {
     setup() {
@@ -56,7 +58,19 @@ export class AveaBusinessTransactionsController extends ListController {
 
     setup() {
         super.setup();
-        this.bannerState = useState({ activeFilter: "all" });
+        const defaultDates = this._defaultCustomDates();
+        this.bannerState = useState({
+            activeFilter: "today",
+            dateFrom: defaultDates.dateFrom,
+            dateTo: defaultDates.dateTo,
+        });
+        onMounted(() => {
+            const active = this._activeTransactionFilterName();
+            this.bannerState.activeFilter = active;
+            if (!TRANSACTION_FILTER_NAMES.has(`avea_tx_${active}`) && active !== "custom") {
+                this.onFilterClick("today");
+            }
+        });
     }
 
     get className() {
@@ -78,13 +92,57 @@ export class AveaBusinessTransactionsController extends ListController {
     }
 
     _activeTransactionFilterName() {
+        if (this._customFilterItems().some((item) => this._isSearchItemActive(item))) {
+            return "custom";
+        }
         for (const name of TRANSACTION_FILTER_NAMES) {
             const item = this._transactionSearchItem(name);
-            if (item && this.env.searchModel.query.some((q) => q.searchItemId === item.id)) {
+            if (item && this._isSearchItemActive(item)) {
                 return name.replace("avea_tx_", "");
             }
         }
-        return "all";
+        return "today";
+    }
+
+    _isSearchItemActive(item) {
+        return this.env.searchModel.query.some((q) => q.searchItemId === item.id);
+    }
+
+    _customFilterItems() {
+        return Object.values(this.env.searchModel.searchItems).filter(
+            (item) => item.name === CUSTOM_FILTER_NAME
+        );
+    }
+
+    _defaultCustomDates() {
+        const end = today();
+        const start = end.startOf("month");
+        return {
+            dateFrom: serializeDate(start),
+            dateTo: serializeDate(end),
+        };
+    }
+
+    _ensureCustomDates() {
+        if (!this.bannerState.dateFrom || !this.bannerState.dateTo) {
+            const defaults = this._defaultCustomDates();
+            this.bannerState.dateFrom = this.bannerState.dateFrom || defaults.dateFrom;
+            this.bannerState.dateTo = this.bannerState.dateTo || defaults.dateTo;
+        }
+    }
+
+    _normalizedCustomDates() {
+        let dateFrom = this.bannerState.dateFrom;
+        let dateTo = this.bannerState.dateTo;
+        if (!dateFrom || !dateTo) {
+            const defaults = this._defaultCustomDates();
+            dateFrom = dateFrom || defaults.dateFrom;
+            dateTo = dateTo || defaults.dateTo;
+        }
+        if (dateFrom > dateTo) {
+            return { dateFrom: dateTo, dateTo: dateFrom };
+        }
+        return { dateFrom, dateTo };
     }
 
     _filterButtonClass(filterKey) {
@@ -93,28 +151,68 @@ export class AveaBusinessTransactionsController extends ListController {
             : "btn btn-secondary o_avea_period_btn";
     }
 
-    async onFilterClick(filterKey) {
+    _clearNamedPeriodFilters() {
         const searchModel = this.env.searchModel;
         for (const name of TRANSACTION_FILTER_NAMES) {
             const item = this._transactionSearchItem(name);
-            if (!item) {
-                continue;
-            }
-            const isActive = searchModel.query.some((q) => q.searchItemId === item.id);
-            if (isActive) {
+            if (item && this._isSearchItemActive(item)) {
                 searchModel.toggleSearchItem(item.id);
             }
         }
+    }
 
-        if (filterKey !== "all") {
-            const item = this._transactionSearchItem(`avea_tx_${filterKey}`);
-            if (item) {
-                searchModel.toggleSearchItem(item.id);
+    _deactivateCustomFilters() {
+        const searchModel = this.env.searchModel;
+        const groups = new Set();
+        for (const item of this._customFilterItems()) {
+            if (this._isSearchItemActive(item)) {
+                groups.add(item.groupId);
             }
         }
+        for (const groupId of groups) {
+            searchModel.deactivateGroup(groupId);
+        }
+    }
 
+    async onFilterClick(filterKey) {
+        if (filterKey === "custom") {
+            this._ensureCustomDates();
+            this.bannerState.activeFilter = "custom";
+            return;
+        }
+
+        this._deactivateCustomFilters();
+        this._clearNamedPeriodFilters();
+        const item = this._transactionSearchItem(`avea_tx_${filterKey}`);
+        if (item) {
+            this.env.searchModel.toggleSearchItem(item.id);
+        }
         this.bannerState.activeFilter = filterKey;
-        await searchModel.search();
+        await this.env.searchModel.search();
+    }
+
+    onCustomDateChange(field, ev) {
+        this.bannerState[field] = ev.target.value;
+    }
+
+    async onApplyCustomPeriod() {
+        const { dateFrom, dateTo } = this._normalizedCustomDates();
+        this.bannerState.dateFrom = dateFrom;
+        this.bannerState.dateTo = dateTo;
+        this._deactivateCustomFilters();
+        this._clearNamedPeriodFilters();
+        this.env.searchModel.createNewFilters([
+            {
+                description: `${dateFrom} – ${dateTo}`,
+                domain: [
+                    ["transaction_date", ">=", dateFrom],
+                    ["transaction_date", "<=", dateTo],
+                ],
+                name: CUSTOM_FILTER_NAME,
+            },
+        ]);
+        this.bannerState.activeFilter = "custom";
+        await this.env.searchModel.search();
     }
 }
 

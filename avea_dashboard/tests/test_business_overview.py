@@ -100,3 +100,117 @@ class TestAveaBusinessOverview(TestPoSCommon):
         busy = overview._busy_stats_from_orders(orders)
         self.assertEqual(busy["day_sales"], 500.0)
         self.assertLessEqual(busy["time_sales"], busy["day_sales"])
+
+    def test_top_products_sales_value_uses_line_discount(self):
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=100.0, uuid="overview-line-discount", when=when, session=session
+        )
+        line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        line.write(
+            {"discount": 20.0, "price_subtotal": 80.0, "price_subtotal_incl": 80.0}
+        )
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["sales_value"], 80.0, places=2)
+        self.assertAlmostEqual(rows[0]["quantity_sold"], line.qty, places=2)
+
+    def test_top_products_sales_value_uses_promotion_reward(self):
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=100.0, uuid="overview-reward-discount", when=when, session=session
+        )
+        product_line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        reward_code = "overview-reward-code"
+        product_line.write({"reward_identifier_code": reward_code})
+        self.env["pos.order.line"].create(
+            {
+                "order_id": order.id,
+                "product_id": self.product.id,
+                "name": "Promotion discount",
+                "full_product_name": "20% on Overview Product",
+                "is_reward_line": True,
+                "reward_identifier_code": reward_code,
+                "qty": 1.0,
+                "price_unit": -20.0,
+                "price_subtotal": -20.0,
+                "price_subtotal_incl": -20.0,
+            }
+        )
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["quantity_sold"], product_line.qty, places=2)
+        self.assertAlmostEqual(rows[0]["sales_value"], 80.0, places=2)
+
+    def test_top_products_sales_value_uses_per_point_reward_without_product_code(self):
+        """POS stores the reward code only on the discount line, e.g. Hikari R56/point."""
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=250.0, uuid="overview-per-point-reward", when=when, session=session
+        )
+        product_line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        product_line.write(
+            {
+                "qty": 2.0,
+                "price_unit": 125.0,
+                "price_subtotal": 250.0,
+                "price_subtotal_incl": 250.0,
+                "reward_identifier_code": False,
+            }
+        )
+        self.env["pos.order.line"].create(
+            {
+                "order_id": order.id,
+                "product_id": self.product.id,
+                "name": "Promotion discount",
+                "full_product_name": "R 56 per point on Overview Product",
+                "is_reward_line": True,
+                "reward_identifier_code": "keord0har",
+                "qty": 1.0,
+                "price_unit": -112.0,
+                "price_subtotal": -112.0,
+                "price_subtotal_incl": -112.0,
+            }
+        )
+        rows = self.env["pos.session"]._avea_products_from_orders(order)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["quantity_sold"], 2.0, places=2)
+        self.assertAlmostEqual(rows[0]["sales_value"], 138.0, places=2)
+
+    def test_overview_web_read_rebuilds_stale_top_product_sales(self):
+        session = self.open_new_session(0)
+        when = datetime.combine(fields.Date.context_today(self.env.user), datetime.min.time())
+        order = self._create_paid_order(
+            amount=100.0, uuid="overview-stale-top-products", when=when, session=session
+        )
+        product_line = order.lines.filtered(lambda rec: rec.product_id == self.product)[:1]
+        self.env["pos.order.line"].create(
+            {
+                "order_id": order.id,
+                "product_id": self.product.id,
+                "name": "Promotion discount",
+                "full_product_name": "R 56 per point on Overview Product",
+                "is_reward_line": True,
+                "reward_identifier_code": "stale-only-on-reward",
+                "qty": 1.0,
+                "price_unit": -20.0,
+                "price_subtotal": -20.0,
+                "price_subtotal_incl": -20.0,
+            }
+        )
+        overview = self.Overview.create({"period": "today"})
+        line = overview.product_line_ids.filtered(
+            lambda rec: rec.product_id == self.product
+        )[:1]
+        self.assertTrue(line)
+        line.write({"sales_value": 100.0})
+        overview.web_read({})
+        overview.invalidate_recordset(["product_line_ids"])
+        line = overview.product_line_ids.filtered(
+            lambda rec: rec.product_id == self.product
+        )[:1]
+        self.assertAlmostEqual(line.sales_value, 80.0, places=2)
+        self.assertAlmostEqual(line.quantity_sold, product_line.qty, places=2)

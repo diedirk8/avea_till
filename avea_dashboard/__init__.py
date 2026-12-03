@@ -1,3 +1,4 @@
+from . import controllers
 from . import models
 from . import report
 from .models.till import till_dashboard  # register avea.till.dashboard
@@ -10,6 +11,30 @@ def post_init_hook(env):
     _avea_credit_assign_default_groups(env)
     _avea_cash_up_assign_default_groups(env)
     _avea_correct_payment_assign_default_groups(env)
+    env["res.users"]._avea_assign_default_roles()
+    env["avea.sales.platform"].search([])._avea_apply_pos_integration()
+    _avea_recompute_supplier_credit_stats(env)
+
+
+def _avea_recompute_supplier_credit_stats(env):
+    """Refresh stored supplier credit after leftover overpayments land on AP."""
+    partners = (
+        env["res.partner"]
+        .with_context(active_test=False)
+        .search([("supplier_rank", ">", 0)])
+    )
+    if not partners:
+        return
+    field_names = [
+        "avea_supplier_credit_available",
+        "avea_supplier_payable",
+        "avea_supplier_spend_total",
+    ]
+    for company in env["res.company"].search([]):
+        recs = partners.with_company(company)
+        for name in field_names:
+            recs.env.add_to_compute(recs._fields[name], recs)
+        recs.flush_recordset(field_names)
 
 
 def _avea_credit_assign_default_groups(env):
