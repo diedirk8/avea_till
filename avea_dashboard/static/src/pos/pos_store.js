@@ -9,6 +9,7 @@ import {
     canIssueStoreCredit,
     formatStoreCreditAmount,
     getAvailableStoreCreditForOrder,
+    capStoreCreditPaymentAmount,
     getAveaExchangeReturnTotal,
     getOriginalStoreCreditPaid,
     getPartnerStoreCreditBalance,
@@ -146,6 +147,9 @@ patch(PosStore.prototype, {
     },
     getAvailableStoreCreditForOrder(order, excludePaymentLine = null) {
         return getAvailableStoreCreditForOrder(order, this, excludePaymentLine);
+    },
+    capStoreCreditPaymentAmount(order, requestedAmount, excludePaymentLine = null) {
+        return capStoreCreditPaymentAmount(order, this, requestedAmount, excludePaymentLine);
     },
     isStoreCreditPaymentAvailable(paymentMethod, order) {
         return isStoreCreditPaymentAvailable(this, paymentMethod, order);
