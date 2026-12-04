@@ -128,6 +128,22 @@ export function getAvailableStoreCreditForOrder(order, pos, excludePaymentLine =
     return Math.max(0, getPartnerStoreCreditBalance(partner) - used);
 }
 
+/**
+ * Store Credit must never apply more than the unused customer balance.
+ * Odoo fills a new payment line with remaining due, so a R1,059 sale with
+ * R600 credit would otherwise tender the full sale.
+ */
+export function capStoreCreditPaymentAmount(
+    order,
+    pos,
+    requestedAmount,
+    excludePaymentLine = null
+) {
+    const requested = Math.max(0, Number(requestedAmount) || 0);
+    const available = getAvailableStoreCreditForOrder(order, pos, excludePaymentLine);
+    return Math.min(requested, available);
+}
+
 export function isStoreCreditPaymentAvailable(pos, paymentMethod, order) {
     if (!isStoreCreditPaymentMethod(paymentMethod)) {
         return true;
@@ -142,7 +158,7 @@ export function isStoreCreditPaymentAvailable(pos, paymentMethod, order) {
     if (isAveaPureRefundOrder(order) || isAveaExchangeOrder(order)) {
         return true;
     }
-    return getPartnerStoreCreditBalance(partner) > 0;
+    return getAvailableStoreCreditForOrder(order, pos) > 0;
 }
 
 export function getMaxStoreCreditRefundTotal(order, pos) {

@@ -4,7 +4,7 @@ import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
-import { formatLoyaltyPointsForDisplay } from "./store_credit";
+import { capStoreCreditPaymentAmount, formatLoyaltyPointsForDisplay } from "./store_credit";
 import { onWillUnmount, useState } from "@odoo/owl";
 import { patch } from "@web/core/utils/patch";
 import {
@@ -209,7 +209,8 @@ patch(PaymentScreen.prototype, {
         if (!partner || !this.pos.isAveaCreditEnabled?.()) {
             return "—";
         }
-        return this.pos.formatStoreCreditAmount(this.partnerStoreCreditBalance, partner);
+        const available = this.pos.getAvailableStoreCreditForOrder(this.currentOrder);
+        return this.pos.formatStoreCreditAmount(available, partner);
     },
 
     _aveaLoyaltyClaimableRewards() {
@@ -450,10 +451,8 @@ patch(PaymentScreen.prototype, {
         if (!partner) {
             return "";
         }
-        return _t("Available %s", this.pos.formatStoreCreditAmount(
-            this.partnerStoreCreditBalance,
-            partner
-        ));
+        const available = this.pos.getAvailableStoreCreditForOrder(this.currentOrder);
+        return _t("Available %s", this.pos.formatStoreCreditAmount(available, partner));
     },
 
     isStoreCreditPaymentDisabled(paymentMethod) {
@@ -641,7 +640,35 @@ patch(PaymentScreen.prototype, {
                 return false;
             }
         }
-        return super.addNewPaymentLine(...arguments);
+        const result = await super.addNewPaymentLine(...arguments);
+        this._aveaCapSelectedStoreCreditLine();
+        return result;
+    },
+
+    /**
+     * Odoo fills a new payment line with remaining due. Cap Store Credit at
+     * the unused customer balance so a R1,059 sale with R600 credit tenders
+     * R600 and leaves R459 remaining for card/cash/EFT.
+     */
+    _aveaCapSelectedStoreCreditLine() {
+        const order = this.currentOrder;
+        const line = this.selectedPaymentLine;
+        if (
+            !order ||
+            !line ||
+            !this.pos.isStoreCreditPaymentMethod(line.payment_method_id) ||
+            order.isRefund ||
+            order.isExchange ||
+            line.getAmount() < 0
+        ) {
+            return;
+        }
+        const requested = line.getAmount();
+        const capped = capStoreCreditPaymentAmount(order, this.pos, requested, line);
+        if (capped + 0.00001 < requested) {
+            line.setAmount(capped);
+            this.numberBuffer.set(capped ? String(capped) : "");
+        }
     },
 
     updateSelectedPaymentline(amount = false) {
@@ -660,6 +687,30 @@ patch(PaymentScreen.prototype, {
         const previousAmount = line?.getAmount() ?? 0;
         super.updateSelectedPaymentline(...arguments);
         if (!line || !this.pos.isStoreCreditPaymentMethod(line.payment_method_id)) {
+            return;
+        }
+        if (line.getAmount() >= 0) {
+            const requested = line.getAmount();
+            const capped = capStoreCreditPaymentAmount(
+                this.currentOrder,
+                this.pos,
+                requested,
+                line
+            );
+            if (capped + 0.00001 < requested) {
+                line.setAmount(capped);
+                this.numberBuffer.set(capped ? String(capped) : "");
+                this.dialog.add(AlertDialog, {
+                    title: _t("Store Credit"),
+                    body: _t(
+                        "Only %s Store Credit is available for this customer.",
+                        this.pos.formatStoreCreditAmount(
+                            capped,
+                            this.currentOrder.getPartner()
+                        )
+                    ),
+                });
+            }
             return;
         }
         const error = this.pos.validateStoreCreditPaymentAmount(this.currentOrder, line);
